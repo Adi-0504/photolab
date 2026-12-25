@@ -1,0 +1,15 @@
+node_modules/
+.vercel/
+.env
+.env.*
+*.log
+.DS_Store
+# Binary WASM is stored as base64 text (libraw.wasm.b64) so the repo stays
+# text-only for the GitHub connector; scripts/decode-wasm.mjs restores it.
+vendor/libraw/libraw.wasm
+# Test screenshots / large samples stay local
+tests/*.png
+tests/*.jpg
+tests/*.cr2
+tests/*.dng
+*.zip

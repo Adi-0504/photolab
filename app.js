@@ -1,0 +1,1181 @@
+// photolabs — original independent photo editor. No AI/ML anywhere: traditional signal processing only.
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), lerp=(a,b,t)=>a+(b-a)*t;
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2600)}
+const HSL8=['red','orange','yellow','green','aqua','blue','purple','magenta'];
+const HSL_ZH={red:'紅',orange:'橙',yellow:'黃',green:'綠',aqua:'青',blue:'藍',purple:'紫',magenta:'洋紅'};
+function defaultSettings(){return{
+ profile:'color',temp:0,tint:0,exposure:0,contrast:0,highlights:0,shadows:0,whites:0,blacks:0,
+ texture:0,clarity:0,dehaze:0,vibrance:0,saturation:0,
+ curve:{channel:'rgb',points:{rgb:[[0,0],[255,255]],r:[[0,0],[255,255]],g:[[0,0],[255,255]],b:[[0,0],[255,255]]},
+       param:{highlights:0,lights:0,darks:0,shadows:0}},
+ hsl:Object.fromEntries(HSL8.map(c=>[c,{h:0,s:0,l:0}])),
+ grade:{shadows:{h:220,s:0,l:0},midtones:{h:40,s:0,l:0},highlights:{h:45,s:0,l:0},balance:0},
+ detail:{sharpen:40,radius:1,detail:25,masking:0,nrLum:0,nrColor:0},
+ lens:{distortion:0,vignette:0,caR:0,caB:0},
+ transform:{vertical:0,horizontal:0,rotate:0,scale:100,aspect:0,x:0,y:0},
+ effects:{vignette:0,midpoint:50,roundness:0,feather:50,grain:0,grainSize:25,roughness:50},
+ calib:{shadowTint:0,redH:0,redS:0,greenH:0,greenS:0,blueH:0,blueS:0},
+ crop:{x:0,y:0,w:1,h:1,angle:0,flipH:false,flipV:false,aspect:'free'},
+ spots:[],redeyes:[],masks:[],softProof:false,proofPaper:0,proofGamut:0}}
+const PROFILES={color:{name:'photolabs色彩',s:{}},vivid:{name:'鮮豔',s:{vibrance:35,saturation:12,contrast:12,clarity:10}},
+ portrait:{name:'人像',s:{contrast:-8,highlights:-15,shadows:18,vibrance:10,texture:-15}},
+ landscape:{name:'風景',s:{contrast:14,clarity:22,dehaze:18,vibrance:28}},
+ bw:{name:'黑白',s:{saturation:-100,contrast:16}},sepia:{name:'懷舊棕',s:{saturation:-55,temp:22,contrast:6,fade:1}},
+ neutral:{name:'中性平坦',s:{contrast:-18,saturation:-12,highlights:-10,shadows:10}}};
+const BUILTIN_PRESETS=[
+ {name:'晨光暖調',s:{temp:14,tint:4,exposure:.25,highlights:-25,shadows:22,vibrance:22}},
+ {name:'陰天清透',s:{temp:-8,contrast:10,dehaze:16,clarity:14,vibrance:14}},
+ {name:'電影青橙',s:{contrast:16,saturation:-8,grade:{shadows:{h:205,s:28,l:0},midtones:{h:40,s:0,l:0},highlights:{h:38,s:24,l:0},balance:0}}},
+ {name:'高調人像',s:{exposure:.45,contrast:-14,highlights:-30,shadows:30,whites:18,texture:-20,vibrance:12}},
+ {name:'低調戲劇',s:{exposure:-.4,contrast:26,blacks:-30,clarity:24,saturation:-14,effects:{vignette:-28,midpoint:45,roundness:0,feather:60,grain:18,grainSize:25,roughness:50}}},
+ {name:'褪色底片',s:{contrast:-16,blacks:26,saturation:-24,temp:8,effects:{vignette:-12,midpoint:50,roundness:0,feather:50,grain:32,grainSize:30,roughness:60}}},
+ {name:'黑白高反差',s:{saturation:-100,contrast:34,blacks:-22,whites:16,clarity:18}},
+ {name:'森林綠意',s:{temp:-4,tint:-8,vibrance:26,hsl:{green:{h:-8,s:22,l:-4},yellow:{h:-14,s:10,l:0}}}}];
+let S={photos:[],collections:[],smart:[],presets:[],publishSets:[],sel:new Set(),current:null,module:'library',
+ view:'grid',filter:{q:'',rating:0,flag:'all',label:'all',collection:'all',folder:'all',keyword:''},sort:'date',
+ history:[],future:[],historyLog:[],copied:null,zoom:1,pan:{x:0,y:0},tool:'none',activeMask:null,compareB:null,
+ importOpts:{rename:'',creator:'',copyright:'',keywords:'',preset:'',skipDup:true,mode:'add'}};
+const cur=()=>S.photos.find(p=>p.id===S.current);
+const selected=()=>S.photos.filter(p=>S.sel.has(p.id));
+/* ---------- IndexedDB catalog ---------- */
+let db;function openDB(){return new Promise((res,rej)=>{const r=indexedDB.open('photolabs-catalog',1);
+ r.onupgradeneeded=()=>{r.result.createObjectStore('photos',{keyPath:'id'});r.result.createObjectStore('kv')};
+ r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>rej(r.error)})}
+const idb=(store,mode,fn)=>new Promise((res,rej)=>{const tx=db.transaction(store,mode),st=tx.objectStore(store),rq=fn(st);
+ rq.onsuccess=()=>res(rq.result);rq.onerror=()=>rej(rq.error)});
+const savePhoto=p=>idb('photos','readwrite',st=>st.put(p));
+const delPhotoDB=id=>idb('photos','readwrite',st=>st.delete(id));
+const saveKV=(k,v)=>idb('kv','readwrite',st=>st.put(v,k));
+async function persistMeta(){await saveKV('meta',{collections:S.collections,smart:S.smart,presets:S.presets,publishSets:S.publishSets,importOpts:S.importOpts})}
+async function loadCatalog(){await openDB();S.photos=await idb('photos','readonly',st=>st.getAll())||[];
+ const m=await idb('kv','readonly',st=>st.get('meta'));if(m)Object.assign(S,{collections:m.collections||[],smart:m.smart||[],presets:m.presets||[],publishSets:m.publishSets||[],importOpts:{...S.importOpts,...(m.importOpts||{})}});
+ S.photos.sort((a,b)=>a.added-b.added);if(S.photos[0]){S.current=S.photos[0].id;S.sel=new Set([S.current])}}
+/* ---------- EXIF (own parser, JPEG/TIFF) ---------- */
+function parseEXIF(buf){const out={};try{const v=new DataView(buf);let off=-1;
+ if(v.getUint16(0)===0xFFD8){let p=2;while(p<v.byteLength-4){const m=v.getUint16(p);if(m===0xFFE1&&v.getUint32(p+4)===0x45786966){off=p+10;break}
+   if((m&0xFF00)!==0xFF00)break;p+=2+v.getUint16(p+2)}}
+ else if(v.getUint16(0)===0x4949||v.getUint16(0)===0x4D4D)off=0;
+ if(off<0)return out;const le=v.getUint16(off)===0x4949,g16=o=>v.getUint16(o,le),g32=o=>v.getUint32(o,le);
+ const types={1:1,2:1,3:2,4:4,5:8,7:1,9:4,10:8};
+ const val=(e,t,c)=>{const sz=(types[t]||1)*c,base=sz<=4?e+8:off+g32(e+8);
+   if(t===2)return new TextDecoder().decode(new Uint8Array(buf,base,Math.max(0,c-1))).trim();
+   if(t===5||t===10){const n=t===5?g32(base):v.getInt32(base,le),d=t===5?g32(base+4):v.getInt32(base+4,le);return d?n/d:0}
+   if(t===3)return g16(base);if(t===4)return g32(base);if(t===9)return v.getInt32(base,le);return g32(base)};
+ const readIFD=(o,tags)=>{const n=g16(o);for(let i=0;i<n;i++){const e=o+2+i*12,tag=g16(e);if(tags[tag])out[tags[tag]]=val(e,g16(e+2),g32(e+4))}};
+ const ifd0=off+g32(off+4);readIFD(ifd0,{0x010F:'make',0x0110:'model',0x0112:'orientation',0x0132:'datetime',0x013B:'artist',0x8298:'copyright',0x010E:'description'});
+ let exifOff=0,gpsOff=0;const scan=o=>{const n=g16(o);for(let i=0;i<n;i++){const e=o+2+i*12,t=g16(e);
+   if(t===0x8769)exifOff=off+g32(e+8);if(t===0x8825)gpsOff=off+g32(e+8)}};scan(ifd0);
+ if(exifOff)readIFD(exifOff,{0x829A:'exposureTime',0x829D:'fNumber',0x8827:'iso',0x920A:'focalLength',0x9003:'dateOriginal',0xA405:'focal35',0x9209:'flash',0xA002:'pixelW',0xA003:'pixelH'});
+ if(gpsOff){const g={};const n=g16(gpsOff);for(let i=0;i<n;i++){const e=gpsOff+2+i*12,t=g16(e),ty=g16(e+2),c=g32(e+4);
+   if(t===1||t===3)g[t]=val(e,ty,c);if(t===2||t===4){const base=off+g32(e+8),r=[];for(let k=0;k<3;k++){const nn=g32(base+k*8),dd=g32(base+k*8+4);r.push(dd?nn/dd:0)}g[t]=r}}
+  if(g[2])out.lat=(g[2][0]+g[2][1]/60+g[2][2]/3600)*(g[1]==='S'?-1:1);
+  if(g[4])out.lon=(g[4][0]+g[4][1]/60+g[4][2]/3600)*(g[3]==='W'?-1:1)}
+ }catch(e){}return out}
+/* ---------- decode: image / TIFF(UTIF) / RAW(LibRaw WASM, fallback embedded preview) / video ---------- */
+const RAW_EXT=['cr2','cr3','nef','arw','dng','raf','orf','rw2','pef','srw','nrw','x3f'];
+const extOf=n=>(n.split('.').pop()||'').toLowerCase();
+function embeddedPreview(buf){const b=new Uint8Array(buf);let best=null;
+ for(let i=0;i<b.length-3;i++){if(b[i]===0xFF&&b[i+1]===0xD8&&b[i+2]===0xFF){let j=i+2;
+   while(j<b.length-1&&!(b[j]===0xFF&&b[j+1]===0xD9))j++;
+   if(j<b.length-1){const len=j+2-i;if(len>20000&&(!best||len>best.len))best={start:i,len};i=j}}}
+ return best?new Blob([b.slice(best.start,best.start+best.len)],{type:'image/jpeg'}):null}
+async function decodeRAW(file){const buf=await file.arrayBuffer();
+ try{const {default:LibRaw}=await import('./vendor/libraw/index.js');const raw=new LibRaw();
+  try{await raw.open(new Uint8Array(buf),{useCameraWb:true,outputColor:1,outputBps:8,userQual:3});
+   const meta=await raw.metadata().catch(()=>({})),img=await raw.imageData();
+   const w=img.width,h=img.height,c=document.createElement('canvas');c.width=w;c.height=h;
+   const ctx=c.getContext('2d'),id=ctx.createImageData(w,h),d=img.data,colors=img.colors||3;
+   for(let i=0,p=0;i<w*h;i++,p+=colors){id.data[i*4]=d[p];id.data[i*4+1]=colors>1?d[p+1]:d[p];id.data[i*4+2]=colors>2?d[p+2]:d[p];id.data[i*4+3]=255}
+   ctx.putImageData(id,0,0);const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.95));
+   return{blob,w,h,rawMode:'LibRaw 真 RAW 解碼',meta}}
+  finally{raw.dispose()}}
+ catch(e){const prev=embeddedPreview(buf);if(!prev)throw new Error('RAW 解碼失敗且無內嵌預覽：'+e.message);
+  const bmp=await createImageBitmap(prev);return{blob:prev,w:bmp.width,h:bmp.height,rawMode:'內嵌 JPEG 預覽（LibRaw 失敗降級）',meta:{}}}}
+async function decodeTIFF(file){const buf=await file.arrayBuffer();const ifds=UTIF.decode(buf);ifds.forEach(f=>UTIF.decodeImage(buf,f));
+ const f=ifds[0],rgba=UTIF.toRGBA8(f),c=document.createElement('canvas');c.width=f.width;c.height=f.height;
+ const ctx=c.getContext('2d'),id=ctx.createImageData(f.width,f.height);id.data.set(rgba);ctx.putImageData(id,0,0);
+ return{blob:await new Promise(r=>c.toBlob(r,'image/png')),w:f.width,h:f.height,rawMode:'TIFF（UTIF 解碼）'}}
+async function makeThumb(blob){const bmp=await createImageBitmap(blob);const s=Math.min(1,320/bmp.width);
+ const c=document.createElement('canvas');c.width=Math.round(bmp.width*s);c.height=Math.round(bmp.height*s);
+ c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.8)}
+async function sha256(buf){const h=await crypto.subtle.digest('SHA-256',buf);
+ return[...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join('')}
+let importSeq=0;
+async function importFiles(files){let added=0,skipped=0,failed=[];
+ for(const file of files){try{const ext=extOf(file.name),isVideo=file.type.startsWith('video/');
+  const buf=await file.arrayBuffer(),hash=await sha256(buf);
+  if(S.importOpts.skipDup&&S.photos.some(p=>p.hash===hash)){skipped++;continue}
+  let blob=file,w=0,h=0,rawMode='',meta={};
+  if(RAW_EXT.includes(ext)){const r=await decodeRAW(file);blob=r.blob;w=r.w;h=r.h;rawMode=r.rawMode;meta=r.meta||{}}
+  else if(ext==='tif'||ext==='tiff'){const r=await decodeTIFF(file);blob=r.blob;w=r.w;h=r.h;rawMode=r.rawMode}
+  else if(isVideo){blob=file}
+  else{const bmp=await createImageBitmap(file);w=bmp.width;h=bmp.height}
+  const exif=isVideo?{}:parseEXIF(buf);
+  let name=file.name;if(S.importOpts.rename)name=S.importOpts.rename.replace('{n}',String(++importSeq).padStart(4,'0')).replace('{name}',file.name.replace(/\.[^.]+$/,''))+'.'+ext;
+  const settings=defaultSettings();
+  const pr=BUILTIN_PRESETS.concat(S.presets).find(p=>p.name===S.importOpts.preset);
+  if(pr)deepMerge(settings,structuredClone(pr.s));
+  const p={id:uid(),name,origName:file.name,folder:(file.webkitRelativePath||'').split('/').slice(0,-1).join('/')||'（本機）',
+   type:isVideo?'video':'photo',ext,size:file.size,w,h,hash,blob,thumb:isVideo?'':await makeThumb(blob),
+   rating:0,flag:0,label:'',keywords:S.importOpts.keywords?S.importOpts.keywords.split(/[,，]/).map(s=>s.trim()).filter(Boolean):[],
+   collections:[],title:'',caption:exif.description||'',creator:S.importOpts.creator||exif.artist||'',
+   copyright:S.importOpts.copyright||exif.copyright||'',exif,rawMode,settings,snapshots:[],history:[],
+   added:Date.now(),taken:exif.dateOriginal||exif.datetime||new Date(file.lastModified).toISOString(),
+   lat:exif.lat??null,lon:exif.lon??null,virtualOf:null,trim:{start:0,end:0}};
+  if(isVideo){const v=document.createElement('video');v.src=URL.createObjectURL(file);await new Promise(r=>v.onloadedmetadata=r);
+   p.w=v.videoWidth;p.h=v.videoHeight;p.duration=v.duration;p.trim.end=v.duration;URL.revokeObjectURL(v.src)}
+  S.photos.push(p);await savePhoto(p);added++}
+ catch(e){failed.push(file.name+'：'+e.message)}}
+ if(added&&!cur()){S.current=S.photos[S.photos.length-1].id;S.sel=new Set([S.current])}
+ toast(`匯入 ${added} 張${skipped?`，略過重複 ${skipped}`:''}${failed.length?'，失敗 '+failed.length+'：'+failed[0]:''}`);
+ render()}
+function deepMerge(t,s){for(const k in s){if(s[k]&&typeof s[k]==='object'&&!Array.isArray(s[k])&&t[k])deepMerge(t[k],s[k]);else t[k]=s[k]}return t}
+
+/* ---------- image pipeline (traditional signal processing, no AI) ---------- */
+const bmpCache=new Map();
+async function getBitmap(p){if(bmpCache.has(p.id))return bmpCache.get(p.id);
+ const b=await createImageBitmap(p.blob);bmpCache.set(p.id,b);return b}
+function curveLUT(pts){const lut=new Uint8ClampedArray(256);const P=[...pts].sort((a,b)=>a[0]-b[0]);
+ // monotone cubic Hermite (Fritsch-Carlson): identity stays identity
+ const n=P.length,dx=[],dy=[],m=[];
+ for(let i=0;i<n-1;i++){dx[i]=Math.max(1,P[i+1][0]-P[i][0]);dy[i]=(P[i+1][1]-P[i][1])/dx[i]}
+ m[0]=dy[0]||1;m[n-1]=dy[n-2]||1;
+ for(let i=1;i<n-1;i++)m[i]=(dy[i-1]+dy[i])/2;
+ for(let i=0;i<n-1;i++){if(dy[i]===0){m[i]=0;m[i+1]=0}else{
+  const a=m[i]/dy[i],b=m[i+1]/dy[i],s=a*a+b*b;
+  if(s>9){const tau=3/Math.sqrt(s);m[i]=tau*a*dy[i];m[i+1]=tau*b*dy[i]}}}
+ for(let x=0;x<256;x++){let i=0;while(i<n-2&&x>P[i+1][0])i++;
+  const[x0,y0]=P[i],[x1,y1]=P[Math.min(i+1,n-1)],t=clamp((x-x0)/Math.max(1,x1-x0),0,1);
+  const t2=t*t,t3=t2*t,h00=2*t3-3*t2+1,h10=t3-2*t2+t,h01=-2*t3+3*t2,h11=t3-t2;
+  lut[x]=h00*y0+h10*(x1-x0)*m[i]+h01*y1+h11*(x1-x0)*m[Math.min(i+1,n-1)]}return lut}
+function paramCurve(v,par){const x=v/255;let y=x;
+ y+=par.shadows/100*.18*Math.pow(1-x,2)*x*4*.25+par.darks/100*.14*Math.exp(-Math.pow((x-.3)/.22,2));
+ y+=par.lights/100*.14*Math.exp(-Math.pow((x-.7)/.22,2))+par.highlights/100*.18*Math.pow(x,2)*(1-x)*4*.25;
+ return clamp(y,0,1)*255}
+function rgb2hsl(r,g,b){r/=255;g/=255;b/=255;const mx=Math.max(r,g,b),mn=Math.min(r,g,b);let h=0;const l=(mx+mn)/2,d=mx-mn;
+ const s=d===0?0:d/(1-Math.abs(2*l-1));if(d){if(mx===r)h=((g-b)/d)%6;else if(mx===g)h=(b-r)/d+2;else h=(r-g)/d+4;h*=60;if(h<0)h+=360}
+ return[h,s,l]}
+function hsl2rgb(h,s,l){h=((h%360)+360)%360;const c=(1-Math.abs(2*l-1))*s,x=c*(1-Math.abs((h/60)%2-1)),m=l-c/2;let r,g,b;
+ if(h<60)[r,g,b]=[c,x,0];else if(h<120)[r,g,b]=[x,c,0];else if(h<180)[r,g,b]=[0,c,x];
+ else if(h<240)[r,g,b]=[0,x,c];else if(h<300)[r,g,b]=[x,0,c];else[r,g,b]=[c,0,x];
+ return[(r+m)*255,(g+m)*255,(b+m)*255]}
+const HUE_CENTERS={red:0,orange:30,yellow:60,green:120,aqua:180,blue:240,purple:285,magenta:320};
+function applySettings(data,w,h,st,localOnly){
+ const prof=PROFILES[st.profile]?.s||{};const eff=structuredClone(st);
+ if(!localOnly)for(const k of['temp','tint','exposure','contrast','highlights','shadows','whites','blacks','texture','clarity','dehaze','vibrance','saturation'])
+  eff[k]=(eff[k]||0)+(prof[k]||0);
+ const fade=prof.fade||0;
+ const lutRGB=curveLUT(eff.curve.points.rgb),lutR=curveLUT(eff.curve.points.r),lutG=curveLUT(eff.curve.points.g),lutB=curveLUT(eff.curve.points.b);
+ const exp=Math.pow(2,eff.exposure),con=1+eff.contrast/100;
+ const tR=1+eff.temp/100*.35,tB=1-eff.temp/100*.35,tG=1-eff.tint/100*.18;
+ const cal=eff.calib;
+ for(let i=0;i<data.length;i+=4){let r=data[i],g=data[i+1],b=data[i+2];
+  r*=tR*exp;g*=tG*exp;b*=tB*exp;
+  let lum=.2126*r+.7152*g+.0722*b;const ln=clamp(lum/255,0,1);
+  const tone=1+(eff.highlights/100)*.45*Math.pow(ln,2)+(eff.shadows/100)*.55*Math.pow(1-ln,2)
+    +(eff.whites/100)*.3*Math.pow(ln,4)-(eff.blacks/100)*.3*Math.pow(1-ln,4)
+    +(eff.dehaze/100)*.18*(ln-.5);
+  r*=tone;g*=tone;b*=tone;
+  r=(r-128)*con+128;g=(g-128)*con+128;b=(b-128)*con+128;
+  if(fade){r=r*.86+34;g=g*.86+30;b=b*.86+24}
+  // calibration primaries (hue/sat shifts by dominant channel) + shadow tint
+  let[hue,sat,li]=rgb2hsl(clamp(r,0,255),clamp(g,0,255),clamp(b,0,255));
+  if(sat>.02){const shifts=[[0,cal.redH,cal.redS],[120,cal.greenH,cal.greenS],[240,cal.blueH,cal.blueS]];
+   for(const[c,hh,ss]of shifts){let d=Math.abs(hue-c);d=Math.min(d,360-d);const wgt=Math.max(0,1-d/90);
+    hue+=hh*.3*wgt;sat=clamp(sat*(1+ss/100*wgt),0,1)}}
+  // HSL mixer
+  if(sat>.02)for(const name of HSL8){const m=eff.hsl[name];if(!m.h&&!m.s&&!m.l)continue;
+   let d=Math.abs(hue-HUE_CENTERS[name]);d=Math.min(d,360-d);const wgt=Math.max(0,1-d/55);
+   hue+=m.h*.5*wgt;sat=clamp(sat*(1+m.s/100*wgt),0,1);li=clamp(li+m.l/100*.25*wgt,0,1)}
+  const vib=1+(eff.vibrance/100)*(1-sat),satF=(1+eff.saturation/100)*vib;
+  sat=clamp(sat*satF,0,1);
+  [r,g,b]=hsl2rgb(hue,sat,li);
+  // color grading
+  const ln2=clamp((.2126*r+.7152*g+.0722*b)/255,0,1),bal=eff.grade.balance/100;
+  const zones=[[eff.grade.shadows,Math.pow(1-ln2,2)*(1-bal*.5)],[eff.grade.midtones,1-Math.abs(ln2-.5)*2],
+               [eff.grade.highlights,Math.pow(ln2,2)*(1+bal*.5)]];
+  for(const[z,wgt]of zones){if(!z.s&&!z.l)continue;const[gr,gg,gb]=hsl2rgb(z.h,clamp(z.s/100,0,1),.5);
+   const a=wgt*clamp(Math.abs(z.s)/100,0,1)*.5;r=lerp(r,gr,a*(r/255+.3));g=lerp(g,gg,a*(g/255+.3));b=lerp(b,gb,a*(b/255+.3));
+   const lf=1+z.l/100*.3*wgt;r*=lf;g*=lf;b*=lf}
+  if(cal.shadowTint){const a=Math.pow(1-ln2,2)*cal.shadowTint/100*.25;r+=a*60;b-=a*60}
+  r=paramCurve(clamp(r,0,255),eff.curve.param);g=paramCurve(clamp(g,0,255),eff.curve.param);b=paramCurve(clamp(b,0,255),eff.curve.param);
+  data[i]=lutR[lutRGB[clamp(Math.round(r),0,255)]];
+  data[i+1]=lutG[lutRGB[clamp(Math.round(g),0,255)]];
+  data[i+2]=lutB[lutRGB[clamp(Math.round(b),0,255)]]}
+ // clarity/texture: unsharp on luminance (traditional)
+ const sharpAmt=eff.clarity/100*.8+eff.texture/100*.5+eff.detail.sharpen/100*.9;
+ if(sharpAmt!==0)unsharp(data,w,h,sharpAmt,eff.detail.masking/100);
+ if(eff.detail.nrLum>0||eff.detail.nrColor>0)denoise(data,w,h,eff.detail.nrLum/100,eff.detail.nrColor/100);
+ // vignette + grain
+ const vg=eff.effects.vignette/100,gr=eff.effects.grain/100;
+ if(vg||gr){const cx=w/2,cy=h/2,maxD=Math.hypot(cx,cy)*(1.15-eff.effects.midpoint/100*.5);
+  let seed=12345;const rnd=()=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff};
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4;
+   if(vg){const d=Math.hypot(x-cx,y-cy)/maxD;const f=1+vg*Math.pow(clamp(d,0,1.4),2.2)*(eff.effects.feather/50);
+    data[i]*=f;data[i+1]*=f;data[i+2]*=f}
+   if(gr){const n=(rnd()-.5)*gr*70*(0.5+eff.effects.roughness/100);data[i]+=n;data[i+1]+=n;data[i+2]+=n}}}
+ if(eff.softProof){const pw=eff.proofPaper/100,gam=eff.proofGamut/100;
+  for(let i=0;i<data.length;i+=4){let[hue,sat,li]=rgb2hsl(data[i],data[i+1],data[i+2]);
+   sat=clamp(sat*(1-gam*.45),0,1);li=clamp(li*(1-pw*.12)+pw*.05,0,1);
+   const[r,g,b]=hsl2rgb(hue,sat,li);data[i]=r;data[i+1]=g;data[i+2]=b}}
+}
+function blurCopy(data,w,h,radius){const src=new Uint8ClampedArray(data),tmp=new Uint8ClampedArray(data.length);
+ const r=Math.max(1,Math.round(radius));
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){let sr=0,sg=0,sb=0,n=0;
+  for(let k=-r;k<=r;k++){const xx=clamp(x+k,0,w-1),i=(y*w+xx)*4;sr+=src[i];sg+=src[i+1];sb+=src[i+2];n++}
+  const o=(y*w+x)*4;tmp[o]=sr/n;tmp[o+1]=sg/n;tmp[o+2]=sb/n;tmp[o+3]=255}
+ const out=new Uint8ClampedArray(data.length);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){let sr=0,sg=0,sb=0,n=0;
+  for(let k=-r;k<=r;k++){const yy=clamp(y+k,0,h-1),i=(yy*w+x)*4;sr+=tmp[i];sg+=tmp[i+1];sb+=tmp[i+2];n++}
+  const o=(y*w+x)*4;out[o]=sr/n;out[o+1]=sg/n;out[o+2]=sb/n;out[o+3]=255}
+ return out}
+function unsharp(data,w,h,amt,masking){const blur=blurCopy(data,w,h,2);
+ for(let i=0;i<data.length;i+=4)for(let c=0;c<3;c++){const diff=data[i+c]-blur[i+c];
+  const gate=masking?clamp(Math.abs(diff)/40,0,1)*(1-masking)+ (Math.abs(diff)>masking*30?masking:0):1;
+  data[i+c]=clamp(data[i+c]+diff*amt*gate,0,255)}}
+function denoise(data,w,h,lumAmt,colAmt){const blur=blurCopy(data,w,h,2);
+ for(let i=0;i<data.length;i+=4){const lum=.2126*data[i]+.7152*data[i+1]+.0722*data[i+2];
+  const bl=.2126*blur[i]+.7152*blur[i+1]+.0722*blur[i+2];
+  for(let c=0;c<3;c++){const chroma=data[i+c]-lum,bchroma=blur[i+c]-bl;
+   data[i+c]=clamp(lerp(lum,bl,lumAmt*.8)+lerp(chroma,bchroma,colAmt*.9),0,255)}}}
+function drawTransformed(ctx,bmp,w,h,st){
+ const cr=st.crop,sw=bmp.width*cr.w,sh=bmp.height*cr.h,sx=bmp.width*cr.x,sy=bmp.height*cr.y;
+ ctx.save();ctx.translate(w/2,h/2);
+ ctx.rotate((cr.angle+st.transform.rotate)*Math.PI/180);
+ ctx.scale((cr.flipH?-1:1)*st.transform.scale/100,(cr.flipV?-1:1)*st.transform.scale/100);
+ const persp=st.transform.vertical/100,ph=st.transform.horizontal/100;
+ if(Math.abs(persp)>.01||Math.abs(ph)>.01){ // keystone by strips
+  const strips=48;for(let i=0;i<strips;i++){const t=i/strips;
+   const scaleX=1+persp*(t-.5)*.8,offX=ph*(t-.5)*w*.25;
+   ctx.drawImage(bmp,sx,sy+sh*t,sw,sh/strips+1,-w/2*scaleX+offX,-h/2+h*t,w*scaleX,h/strips+1)}}
+ else ctx.drawImage(bmp,sx,sy,sw,sh,-w/2,-h/2,w,h);
+ ctx.restore();
+ // lens distortion (radial remap via strips approximation on temp)
+ if(st.lens.distortion){const tmp=document.createElement('canvas');tmp.width=w;tmp.height=h;
+  tmp.getContext('2d').drawImage(ctx.canvas,0,0);const k=st.lens.distortion/100*.35;
+  const src=tmp.getContext('2d').getImageData(0,0,w,h),dst=ctx.createImageData(w,h);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const nx=(x-w/2)/(w/2),ny=(y-h/2)/(h/2),r2=nx*nx+ny*ny;
+   const f=1+k*r2,sx2=Math.round(w/2+nx*f*w/2),sy2=Math.round(h/2+ny*f*h/2);
+   const o=(y*w+x)*4;if(sx2>=0&&sx2<w&&sy2>=0&&sy2<h){const si=(sy2*w+sx2)*4;
+    dst.data[o]=src.data[si];dst.data[o+1]=src.data[si+1];dst.data[o+2]=src.data[si+2];dst.data[o+3]=255}}
+  ctx.putImageData(dst,0,0)}
+ if(st.lens.caR||st.lens.caB){const id=ctx.getImageData(0,0,w,h),src=new Uint8ClampedArray(id.data);
+  const shift=(ch,amt)=>{for(let y=0;y<h;y++)for(let x=0;x<w;x++){const d=Math.hypot(x-w/2,y-h/2)/Math.hypot(w/2,h/2);
+   const sx2=clamp(Math.round(x+(x-w/2)*amt/100*.02*d),0,w-1);id.data[(y*w+x)*4+ch]=src[(y*w+sx2)*4+ch]}};
+  shift(0,st.lens.caR);shift(2,st.lens.caB);ctx.putImageData(id,0,0)}
+ if(st.lens.vignette){const g=ctx.createRadialGradient(w/2,h/2,Math.min(w,h)*.35,w/2,h/2,Math.max(w,h)*.75);
+  const a=clamp(Math.abs(st.lens.vignette)/100,0,.9);
+  g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,st.lens.vignette<0?`rgba(0,0,0,${a})`:`rgba(255,255,255,${a*.7})`);
+  ctx.fillStyle=g;ctx.fillRect(0,0,w,h)}}
+function maskAlpha(mask,w,h,baseData){const a=new Float32Array(w*h);
+ const combine=(arr,mode)=>{for(let i=0;i<a.length;i++){if(mode==='add')a[i]=Math.max(a[i],arr[i]);
+  else if(mode==='subtract')a[i]*=(1-arr[i]);else if(mode==='intersect')a[i]*=arr[i]}};
+ for(const comp of mask.components){const arr=new Float32Array(w*h);
+  if(comp.type==='brush'){const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');
+   x.lineCap='round';x.lineJoin='round';
+   for(const s of comp.strokes){x.strokeStyle=`rgba(255,255,255,${s.flow})`;x.lineWidth=s.size*Math.min(w,h);
+    x.shadowColor='rgba(255,255,255,.9)';x.shadowBlur=s.feather*Math.min(w,h);
+    x.beginPath();s.pts.forEach((p,i)=>i?x.lineTo(p[0]*w,p[1]*h):x.moveTo(p[0]*w,p[1]*h));x.stroke()}
+   const d=x.getImageData(0,0,w,h).data;for(let i=0;i<a.length;i++)arr[i]=d[i*4+3]/255}
+  else if(comp.type==='linear'){for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const t=(((x+.5)/w-comp.x0)*(comp.x1-comp.x0) +((y+.5)/h-comp.y0)*(comp.y1-comp.y0))/
+      ((comp.x1-comp.x0)**2+(comp.y1-comp.y0)**2||1);
+    arr[y*w+x]=clamp(t,0,1)}}
+  else if(comp.type==='radial'){for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const dx=(x/w-comp.cx)/comp.rx,dy=(y/h-comp.cy)/comp.ry,d=Math.hypot(dx,dy);
+    arr[y*w+x]=clamp((1-d)/Math.max(.05,comp.feather)+.5,0,1)}}
+  else if(comp.type==='luminance'&&baseData){for(let i=0;i<a.length;i++){
+    const lum=(.2126*baseData[i*4]+.7152*baseData[i*4+1]+.0722*baseData[i*4+2])/255;
+    arr[i]=clamp(1-Math.abs(lum-comp.center)/Math.max(.03,comp.range),0,1)}}
+  else if(comp.type==='color'&&baseData){for(let i=0;i<a.length;i++){
+    const[hue,sat]=rgb2hsl(baseData[i*4],baseData[i*4+1],baseData[i*4+2]);
+    let d=Math.abs(hue-comp.hue);d=Math.min(d,360-d);
+    arr[i]=clamp(1-d/Math.max(5,comp.range),0,1)*clamp(sat*2,0,1)}}
+  combine(arr,comp.mode||'add')}
+ if(mask.invert)for(let i=0;i<a.length;i++)a[i]=1-a[i];
+ return a}
+async function renderPhoto(p,maxDim=1600,settingsOverride=null,before=false){
+ const bmp=await getBitmap(p),st=settingsOverride||p.settings;
+ const cr=before?defaultSettings().crop:st.crop;
+ let w=Math.round(bmp.width*cr.w),h=Math.round(bmp.height*cr.h);
+ const s=Math.min(1,maxDim/Math.max(w,h));w=Math.max(1,Math.round(w*s));h=Math.max(1,Math.round(h*s));
+ const c=document.createElement('canvas');c.width=w;c.height=h;const ctx=c.getContext('2d');
+ ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);
+ drawTransformed(ctx,bmp,w,h,before?defaultSettings():st);
+ if(before)return c;
+ const id=ctx.getImageData(0,0,w,h);applySettings(id.data,w,h,st,false);ctx.putImageData(id,0,0);
+ // masks: local adjustments composited
+ for(const mask of st.masks){if(!mask.components.length)continue;
+  const base=ctx.getImageData(0,0,w,h);
+  const alpha=maskAlpha(mask,w,h,base.data);
+  const adj=new Uint8ClampedArray(base.data);
+  const localSt=structuredClone(st);Object.assign(localSt,mask.adj);
+  localSt.masks=[];localSt.spots=[];localSt.redeyes=[];
+  applySettings(adj,w,h,{...defaultSettings(),...mask.adj,curve:st.curve,hsl:st.hsl,grade:st.grade,
+    detail:st.detail,effects:defaultSettings().effects,calib:st.calib},true);
+  const out=ctx.createImageData(w,h);
+  for(let i=0;i<w*h;i++){const a=alpha[i];
+   for(let ch=0;ch<3;ch++)out.data[i*4+ch]=lerp(base.data[i*4+ch],adj[i*4+ch],a);
+   out.data[i*4+3]=255}
+  ctx.putImageData(out,0,0)}
+ // spot heal/clone + red-eye (traditional)
+ for(const sp of st.spots){const cx=sp.x*w,cy=sp.y*h,r=Math.max(2,sp.r*Math.min(w,h));
+  if(sp.mode==='clone'&&sp.src){ctx.save();ctx.beginPath();ctx.arc(cx,cy,r,0,7);ctx.clip();
+   ctx.drawImage(c,(sp.src[0]-sp.x)*w,(sp.src[1]-sp.y)*h);ctx.restore()}
+  else{const id2=ctx.getImageData(0,0,w,h),blur=blurCopy(id2.data,w,h,Math.max(2,r/2));
+   for(let y=Math.max(0,cy-r);y<Math.min(h,cy+r);y++)for(let x=Math.max(0,cx-r);x<Math.min(w,cx+r);x++){
+    const d=Math.hypot(x-cx,y-cy)/r;if(d>1)continue;const a=(1-d)*.92,i=(Math.round(y)*w+Math.round(x))*4;
+    for(let ch=0;ch<3;ch++)id2.data[i+ch]=lerp(id2.data[i+ch],blur[i+ch],a)}
+   ctx.putImageData(id2,0,0)}}
+ for(const re of st.redeyes){const cx=re.x*w,cy=re.y*h,r=Math.max(2,re.r*Math.min(w,h));
+  const id2=ctx.getImageData(0,0,w,h);
+  for(let y=Math.max(0,cy-r);y<Math.min(h,cy+r);y++)for(let x=Math.max(0,cx-r);x<Math.min(w,cx+r);x++){
+   const i=(Math.round(y)*w+Math.round(x))*4,R=id2.data[i],G=id2.data[i+1],B=id2.data[i+2];
+   if(R>G*1.25&&R>B*1.25){const v=(G+B)/2;id2.data[i]=v*.75;id2.data[i+1]=v*.8;id2.data[i+2]=v*.8}}
+  ctx.putImageData(id2,0,0)}
+ return c}
+function drawHistogram(canvas,imgCanvas){const ctx=canvas.getContext('2d'),w=canvas.width=canvas.clientWidth*2,h=canvas.height=180;
+ ctx.fillStyle='#111';ctx.fillRect(0,0,w,h);if(!imgCanvas)return;
+ const t=document.createElement('canvas');t.width=160;t.height=Math.max(1,Math.round(160*imgCanvas.height/imgCanvas.width));
+ t.getContext('2d').drawImage(imgCanvas,0,0,t.width,t.height);
+ const d=t.getContext('2d').getImageData(0,0,t.width,t.height).data;
+ const bins=[new Float32Array(256),new Float32Array(256),new Float32Array(256)];let clipLo=0,clipHi=0;
+ for(let i=0;i<d.length;i+=4){for(let c=0;c<3;c++)bins[c][d[i+c]]++;
+  if(d[i]<3&&d[i+1]<3&&d[i+2]<3)clipLo++;if(d[i]>252&&d[i+1]>252&&d[i+2]>252)clipHi++}
+ const max=Math.max(...bins.map(b=>Math.max(...b)));
+ ['rgba(224,85,85,.75)','rgba(111,206,98,.65)','rgba(91,155,232,.75)'].forEach((col,c)=>{
+  ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(0,h);
+  for(let x=0;x<256;x++)ctx.lineTo(x/255*w,h-Math.sqrt(bins[c][x]/max)*(h-14));
+  ctx.lineTo(w,h);ctx.fill()});
+ ctx.fillStyle='#e8e2d8';ctx.font='20px sans-serif';
+ if(clipLo>d.length/4*.005)ctx.fillText('◀ 暗部裁切',8,24);
+ if(clipHi>d.length/4*.005)ctx.fillText('亮部裁切 ▶',w-130,24)}
+/* ---------- export encoders: TIFF + PDF (own writers) ---------- */
+function encodeTIFF(canvas){const w=canvas.width,h=canvas.height;
+ const d=canvas.getContext('2d').getImageData(0,0,w,h).data;
+ const pix=new Uint8Array(w*h*3);for(let i=0,p=0;i<d.length;i+=4,p+=3){pix[p]=d[i];pix[p+1]=d[i+1];pix[p+2]=d[i+2]}
+ const entries=[[256,4,1,w],[257,4,1,h],[258,3,3,0],[259,3,1,1],[262,3,1,2],[273,4,1,0],[277,3,1,3],[278,4,1,h],[279,4,1,pix.length],[284,3,1,1]];
+ const ifdOff=8,bpsOff=ifdOff+2+entries.length*12+4,pixOff=bpsOff+6;
+ const buf=new ArrayBuffer(pixOff+pix.length),v=new DataView(buf),u=new Uint8Array(buf);
+ v.setUint16(0,0x4949,true);v.setUint16(2,42,true);v.setUint32(4,ifdOff,true);v.setUint16(ifdOff,entries.length,true);
+ entries.forEach((e,i)=>{const o=ifdOff+2+i*12;v.setUint16(o,e[0],true);v.setUint16(o+2,e[1],true);v.setUint32(o+4,e[2],true);
+  let val=e[3];if(e[0]===258)val=bpsOff;if(e[0]===273)val=pixOff;
+  if(e[1]===3&&e[2]===1)v.setUint16(o+8,val,true);else v.setUint32(o+8,val,true)});
+ v.setUint16(bpsOff,8,true);v.setUint16(bpsOff+2,8,true);v.setUint16(bpsOff+4,8,true);
+ u.set(pix,pixOff);return new Blob([buf],{type:'image/tiff'})}
+async function makePDF(pages){ // pages: [{w,h,draw(ctx)}] points at 72dpi, JPEG embedded
+ const objs=[];const add=o=>{objs.push(o);return objs.length};
+ const catalog=add(''),pagesId=add('');const pageIds=[];
+ for(const pg of pages){const scale=2,c=document.createElement('canvas');
+  c.width=pg.w*scale;c.height=pg.h*scale;const ctx=c.getContext('2d');
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.scale(scale,scale);await pg.draw(ctx,pg.w,pg.h);
+  const jpg=new Uint8Array(await (await new Promise(r=>c.toBlob(r,'image/jpeg',.92))).arrayBuffer());
+  const imgId=add({stream:jpg,dict:`/Type /XObject /Subtype /Image /Width ${c.width} /Height ${c.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode`});
+  const content=`q ${pg.w} 0 0 ${pg.h} 0 0 cm /Im${imgId} Do Q`;
+  const contId=add({stream:new TextEncoder().encode(content),dict:''});
+  pageIds.push(add(`/Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${pg.w} ${pg.h}] /Resources << /XObject << /Im${imgId} ${imgId} 0 R >> >> /Contents ${contId} 0 R`))}
+ objs[catalog-1]=`/Type /Catalog /Pages ${pagesId} 0 R`;
+ objs[pagesId-1]=`/Type /Pages /Kids [${pageIds.map(i=>i+' 0 R').join(' ')}] /Count ${pageIds.length}`;
+ let out='%PDF-1.4\n';const offsets=[0];const chunks=[new TextEncoder().encode(out)];let len=chunks[0].length;
+ objs.forEach((o,i)=>{offsets.push(len);const head=new TextEncoder().encode(`${i+1} 0 obj\n`);
+  chunks.push(head);len+=head.length;
+  if(typeof o==='string'){const b=new TextEncoder().encode(`<< ${o} >>\nendobj\n`);chunks.push(b);len+=b.length}
+  else{const b=new TextEncoder().encode(`<< ${o.dict} /Length ${o.stream.length} >>\nstream\n`);
+   chunks.push(b,o.stream,new TextEncoder().encode('\nendstream\nendobj\n'));
+   len+=b.length+o.stream.length+18}});
+ const xref=len;let tail=`xref\n0 ${objs.length+1}\n0000000000 65535 f \n`;
+ for(let i=1;i<=objs.length;i++)tail+=String(offsets[i]).padStart(10,'0')+' 00000 n \n';
+ tail+=`trailer\n<< /Size ${objs.length+1} /Root ${catalog} 0 R >>\nstartxref\n${xref}\n%%EOF`;
+ chunks.push(new TextEncoder().encode(tail));return new Blob(chunks,{type:'application/pdf'})}
+function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+ a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
+
+/* ---------- UI helpers ---------- */
+const MODULES=[['library','圖庫'],['develop','修圖'],['map','地圖'],['book','相冊'],['slideshow','幻燈片'],['print','列印'],['web','網頁']];
+function slider(label,get,set,min,max,step=1,fmt=v=>Math.round(v)){const id='s'+uid();
+ return`<div class="row"><label>${label}</label><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${get()}">
+ <span class="val" id="${id}v">${fmt(get())}</span></div>
+ <script>document.getElementById('${id}').oninput=e=>{const v=parseFloat(e.target.value);
+ document.getElementById('${id}v').textContent=(${fmt.toString()})(v);(${set.toString()})(v)}<\/script>`}
+// sliders built via DOM instead (scripts in innerHTML don't run):
+function bindSliders(root){root.querySelectorAll('input[type=range][data-bind]').forEach(inp=>{
+ inp.oninput=()=>{const v=parseFloat(inp.value);const path=inp.dataset.bind.split('.');
+  let o=cur().settings;for(let i=0;i<path.length-1;i++)o=o[path[i]];o[path[path.length-1]]=v;
+  const val=inp.parentElement.querySelector('.val');if(val)val.textContent=inp.dataset.fmt==='f2'?v.toFixed(2):Math.round(v);
+  pushHistoryThrottled(inp.dataset.label||path.join('.'));scheduleRender();savePhoto(cur())}})}
+function S_(label,path,min,max,step=1,fmt=''){let o=cur().settings;const parts=path.split('.');
+ for(let i=0;i<parts.length-1;i++)o=o[parts[i]];const v=o[parts[parts.length-1]];
+ return`<div class="row"><label>${label}</label><input type="range" data-bind="${path}" data-label="${label}" data-fmt="${fmt}"
+  min="${min}" max="${max}" step="${step}" value="${v}"><span class="val">${fmt==='f2'?v.toFixed(2):Math.round(v)}</span></div>`}
+let histTimer=null;
+function pushHistory(label){const p=cur();if(!p)return;
+ S.history.push(JSON.stringify(p.settings));if(S.history.length>80)S.history.shift();S.future=[];
+ S.historyLog.push({label,time:new Date().toLocaleTimeString()});p.history=S.historyLog.slice(-40)}
+function pushHistoryThrottled(label){if(histTimer)return;pushHistory(label);
+ histTimer=setTimeout(()=>histTimer=null,900)}
+function undo(){const p=cur();if(!p||!S.history.length)return;
+ S.future.push(JSON.stringify(p.settings));p.settings=JSON.parse(S.history.pop());
+ savePhoto(p);render()}
+function redo(){const p=cur();if(!p||!S.future.length)return;
+ S.history.push(JSON.stringify(p.settings));p.settings=JSON.parse(S.future.pop());
+ savePhoto(p);render()}
+let renderTimer=null,lastCanvas=null;
+function scheduleRender(){clearTimeout(renderTimer);renderTimer=setTimeout(renderDevelopCanvas,60)}
+async function renderDevelopCanvas(before=false){const p=cur();const cv=$('#view');if(!p||!cv)return;
+ const c=await renderPhoto(p,1500,null,before);lastCanvas=c;
+ cv.width=c.width;cv.height=c.height;cv.getContext('2d').drawImage(c,0,0);
+ cv.style.transform=`scale(${S.zoom}) translate(${S.pan.x}px,${S.pan.y}px)`;
+ const hist=$('#hist');if(hist)drawHistogram(hist,c);
+ positionOverlay()}
+function positionOverlay(){const cv=$('#view'),ov=$('#overlay');if(!cv||!ov)return;
+ const r=cv.getBoundingClientRect(),wrap=$('#canvasWrap').getBoundingClientRect();
+ ov.width=r.width;ov.height=r.height;ov.style.left=(r.left-wrap.left)+'px';ov.style.top=(r.top-wrap.top)+'px';
+ ov.style.width=r.width+'px';ov.style.height=r.height+'px'}
+function filteredPhotos(){let list=[...S.photos];const f=S.filter;
+ if(f.collection==='__smart'){}else if(f.collection!=='all'){
+  const sm=S.smart.find(s=>s.id===f.collection);
+  if(sm)list=list.filter(p=>smartMatch(p,sm));else list=list.filter(p=>p.collections.includes(f.collection))}
+ if(f.folder!=='all')list=list.filter(p=>p.folder===f.folder);
+ if(f.q)list=list.filter(p=>(p.name+p.title+p.caption+p.keywords.join(' ')).toLowerCase().includes(f.q.toLowerCase()));
+ if(f.rating)list=list.filter(p=>p.rating>=f.rating);
+ if(f.flag!=='all')list=list.filter(p=>p.flag===+f.flag);
+ if(f.label!=='all')list=list.filter(p=>p.label===f.label);
+ if(f.keyword)list=list.filter(p=>p.keywords.some(k=>k===f.keyword||k.startsWith(f.keyword+'/')));
+ const key={date:p=>p.taken,name:p=>p.name,rating:p=>-p.rating,size:p=>-p.size,added:p=>p.added}[S.sort];
+ return list.sort((a,b)=>key(a)<key(b)?-1:1)}
+function smartMatch(p,sm){return sm.rules.every(r=>{
+ if(r.field==='rating')return p.rating>=r.value;
+ if(r.field==='flag')return p.flag===+r.value;
+ if(r.field==='label')return p.label===r.value;
+ if(r.field==='keyword')return p.keywords.some(k=>k.includes(r.value));
+ if(r.field==='name')return p.name.toLowerCase().includes(r.value.toLowerCase());
+ return true})}
+function starsHTML(p){return`<span class="stars">${'★'.repeat(p.rating)}${'☆'.repeat(5-p.rating)}</span>
+ ${p.flag===1?'<span class="flag-p">⚑</span>':p.flag===-1?'<span class="flag-x">✕</span>':''}
+ ${p.label?`<span class="lbl-${p.label}">●</span>`:''}`}
+function filmstripHTML(){return`<div id="filmstrip">${filteredPhotos().map(p=>
+ `<img src="${p.thumb||''}" data-id="${p.id}" class="${p.id===S.current?'sel':''}" title="${esc(p.name)}">`).join('')}</div>`}
+function bindFilmstrip(){$$('#filmstrip img').forEach(im=>im.onclick=()=>{S.current=im.dataset.id;
+ S.sel=new Set([S.current]);S.history=[];S.future=[];render()})}
+/* ---------- Library ---------- */
+function renderLibrary(){$('#left').innerHTML=`
+ <h3>目錄</h3><div class="small">全部照片 ${S.photos.length} 張<br>已選 ${S.sel.size} 張</div>
+ <h3>資料夾</h3><div class="list"><div data-folder="all" class="${S.filter.folder==='all'?'on':''}">全部</div>
+ ${[...new Set(S.photos.map(p=>p.folder))].map(f=>`<div data-folder="${esc(f)}" class="${S.filter.folder===f?'on':''}">${esc(f)} (${S.photos.filter(p=>p.folder===f).length})</div>`).join('')}</div>
+ <h3>收藏集</h3><div class="list"><div data-col="all" class="${S.filter.collection==='all'?'on':''}">全部照片</div>
+ ${S.collections.map(c=>`<div data-col="${c.id}" class="${S.filter.collection===c.id?'on':''}">${esc(c.name)} (${S.photos.filter(p=>p.collections.includes(c.id)).length})</div>`).join('')}
+ ${S.smart.map(c=>`<div data-col="${c.id}" class="${S.filter.collection===c.id?'on':''}">⚙ ${esc(c.name)} (${S.photos.filter(p=>smartMatch(p,c)).length})</div>`).join('')}</div>
+ <div class="row"><button id="newCol">＋收藏集</button><button id="newSmart">＋智慧收藏集</button></div>
+ <div class="row"><button id="addToCol">已選加入收藏集</button></div>
+ <h3>關鍵字</h3><div>${[...new Set(S.photos.flatMap(p=>p.keywords))].map(k=>
+  `<span class="kw" data-kw="${esc(k)}">${esc(k)}</span>`).join('')||'<span class="small">尚無</span>'}</div>
+ <h3>匯入設定</h3>
+ <div class="row"><label>重新命名</label><input id="impRename" placeholder="{name}_{n}" value="${esc(S.importOpts.rename)}" style="flex:1"></div>
+ <div class="row"><label>作者</label><input id="impCreator" value="${esc(S.importOpts.creator)}" style="flex:1"></div>
+ <div class="row"><label>版權</label><input id="impCopyright" value="${esc(S.importOpts.copyright)}" style="flex:1"></div>
+ <div class="row"><label>關鍵字</label><input id="impKw" value="${esc(S.importOpts.keywords)}" style="flex:1"></div>
+ <div class="row"><label>匯入預設集</label><select id="impPreset"><option value="">無</option>
+  ${BUILTIN_PRESETS.concat(S.presets).map(p=>`<option ${S.importOpts.preset===p.name?'selected':''}>${esc(p.name)}</option>`).join('')}</select></div>
+ <label class="small"><input type="checkbox" id="impDup" ${S.importOpts.skipDup?'checked':''}> 略過重複（SHA-256 雜湊）</label>
+ <div class="small">匯入方式：加入目錄（瀏覽器無法移動你的原檔；原檔不被修改，目錄存於此瀏覽器 IndexedDB）</div>`;
+ const list=filteredPhotos();const p=cur();
+ let center='';
+ if(S.view==='grid'||!p)center=`<div class="grid">${list.map(ph=>`
+  <div class="thumb ${S.sel.has(ph.id)?'sel':''}" data-id="${ph.id}">
+  ${ph.type==='video'?`<video src="" data-vid="${ph.id}" muted></video>`:`<img src="${ph.thumb}">`}
+  <div class="nm">${esc(ph.name)}${ph.virtualOf?' （虛擬副本）':''}</div>
+  <div class="meta">${starsHTML(ph)} ${ph.w}×${ph.h}${ph.rawMode?' · '+esc(ph.rawMode):''}</div></div>`).join('')
+  ||'<div class="small" style="padding:20px">尚無照片。按「匯入照片」或把檔案拖進視窗。</div>'}</div>`;
+ else if(S.view==='loupe')center=`<div id="canvasWrap"><canvas id="view"></canvas><canvas id="overlay"></canvas></div>`;
+ else if(S.view==='compare'){const b=S.photos.find(x=>x.id===S.compareB)||list[1]||p;
+  center=`<div style="display:flex;flex:1;min-height:0">
+   <div style="flex:1;text-align:center"><div class="small">A：${esc(p.name)}</div><img src="${p.thumb}" style="max-width:100%;max-height:88%"></div>
+   <div style="flex:1;text-align:center"><div class="small">B：${esc(b.name)}</div><img src="${b.thumb}" style="max-width:100%;max-height:88%"></div></div>`}
+ else if(S.view==='survey')center=`<div class="grid">${selected().map(ph=>
+  `<div class="thumb sel" data-id="${ph.id}"><img src="${ph.thumb}"><div class="nm">${esc(ph.name)}</div></div>`).join('')
+  ||'<div class="small">先在格狀檢視多選照片</div>'}</div>`;
+ $('#stage').innerHTML=`<div class="toolbar">
+  ${[['grid','格狀'],['loupe','放大鏡'],['compare','比較'],['survey','篩選檢視']].map(([v,n])=>
+   `<button data-view="${v}" class="${S.view===v?'on':''}">${n}</button>`).join('')}
+  <input id="search" placeholder="搜尋檔名/標題/關鍵字" value="${esc(S.filter.q)}" style="width:170px">
+  <select id="fRating"><option value="0">評級不限</option>${[1,2,3,4,5].map(n=>`<option value="${n}" ${S.filter.rating===n?'selected':''}>${n}★以上</option>`).join('')}</select>
+  <select id="fFlag"><option value="all">旗標不限</option><option value="1" ${S.filter.flag==='1'?'selected':''}>已選取⚑</option>
+   <option value="0" ${S.filter.flag==='0'?'selected':''}>未標記</option><option value="-1" ${S.filter.flag==='-1'?'selected':''}>已拒絕✕</option></select>
+  <select id="fLabel"><option value="all">顏色不限</option>${['red','yellow','green','blue','purple'].map(c=>
+   `<option value="${c}" ${S.filter.label===c?'selected':''}>${{red:'紅',yellow:'黃',green:'綠',blue:'藍',purple:'紫'}[c]}</option>`).join('')}</select>
+  <select id="sortSel">${[['date','拍攝日期'],['added','匯入時間'],['name','檔名'],['rating','評級'],['size','檔案大小']].map(([v,n])=>
+   `<option value="${v}" ${S.sort===v?'selected':''}>${n}</option>`).join('')}</select>
+  <button id="selAll">全選</button><button id="hdrBtn">HDR 合併已選</button><button id="panoBtn">全景合併已選</button>
+  <button id="vcBtn">虛擬副本</button><button id="delBtn">刪除已選</button></div>
+  ${center}${filmstripHTML()}`;
+ $('#right').innerHTML=p?metadataHTML(p):'<div class="small">選一張照片看中繼資料</div>';
+ // bindings
+ $$('#left [data-folder]').forEach(el=>el.onclick=()=>{S.filter.folder=el.dataset.folder;render()});
+ $$('#left [data-col]').forEach(el=>el.onclick=()=>{S.filter.collection=el.dataset.col;render()});
+ $$('#left [data-kw]').forEach(el=>el.onclick=()=>{S.filter.keyword=S.filter.keyword===el.dataset.kw?'':el.dataset.kw;render()});
+ $('#newCol').onclick=async()=>{const n=prompt('收藏集名稱');if(!n)return;
+  S.collections.push({id:uid(),name:n});await persistMeta();render()};
+ $('#newSmart').onclick=async()=>{const n=prompt('智慧收藏集名稱');if(!n)return;
+  const r=prompt('規則：rating>=4 / flag=1 / label=red / keyword=風景 / name=IMG','rating>=4');if(!r)return;
+  const m=r.match(/(\w+)\s*(>=|=)\s*(.+)/);if(!m)return toast('規則格式不對');
+  S.smart.push({id:uid(),name:n,rules:[{field:m[1],value:m[1]==='rating'?+m[3]:m[3].trim()}]});await persistMeta();render()};
+ $('#addToCol').onclick=async()=>{if(!S.collections.length)return toast('先建立收藏集');
+  const n=prompt('加入哪個收藏集？\n'+S.collections.map((c,i)=>i+': '+c.name).join('\n'),'0');
+  const c=S.collections[+n];if(!c)return;
+  for(const ph of selected()){if(!ph.collections.includes(c.id))ph.collections.push(c.id);await savePhoto(ph)}render()};
+ const impBind=(id,key)=>{const el=$(id);if(el)el.onchange=()=>{S.importOpts[key]=el.value;persistMeta()}};
+ impBind('#impRename','rename');impBind('#impCreator','creator');impBind('#impCopyright','copyright');
+ impBind('#impKw','keywords');impBind('#impPreset','preset');
+ $('#impDup').onchange=e=>{S.importOpts.skipDup=e.target.checked;persistMeta()};
+ $$('#stage [data-view]').forEach(b=>b.onclick=()=>{S.view=b.dataset.view;render()});
+ $('#search').oninput=e=>{S.filter.q=e.target.value;renderLibraryStageOnly()};
+ $('#fRating').onchange=e=>{S.filter.rating=+e.target.value;render()};
+ $('#fFlag').onchange=e=>{S.filter.flag=e.target.value;render()};
+ $('#fLabel').onchange=e=>{S.filter.label=e.target.value;render()};
+ $('#sortSel').onchange=e=>{S.sort=e.target.value;render()};
+ $('#selAll').onclick=()=>{S.sel=new Set(filteredPhotos().map(x=>x.id));render()};
+ $('#delBtn').onclick=async()=>{if(!S.sel.size||!confirm(`刪除已選 ${S.sel.size} 張？目錄中的副本會移除，原檔不受影響。`))return;
+  for(const id of S.sel){await delPhotoDB(id);bmpCache.delete(id)}
+  S.photos=S.photos.filter(x=>!S.sel.has(x.id));S.sel.clear();S.current=S.photos[0]?.id||null;render()};
+ $('#vcBtn').onclick=async()=>{const ph=cur();if(!ph)return;
+  const vc=structuredClone({...ph,blob:undefined});vc.id=uid();vc.blob=ph.blob;vc.virtualOf=ph.id;
+  vc.name=ph.name.replace(/(\.[^.]+)$/,' 副本$1');S.photos.push(vc);await savePhoto(vc);
+  S.current=vc.id;S.sel=new Set([vc.id]);toast('已建立虛擬副本（共用原圖、獨立設定）');render()};
+ $('#hdrBtn').onclick=()=>mergeHDR();$('#panoBtn').onclick=()=>mergePano();
+ $$('.thumb').forEach(t=>t.onclick=e=>{const id=t.dataset.id;
+  if(e.metaKey||e.ctrlKey){S.sel.has(id)?S.sel.delete(id):S.sel.add(id)}
+  else if(e.shiftKey&&S.current){const ids=filteredPhotos().map(x=>x.id);
+   const a=ids.indexOf(S.current),b=ids.indexOf(id);
+   ids.slice(Math.min(a,b),Math.max(a,b)+1).forEach(x=>S.sel.add(x))}
+  else S.sel=new Set([id]);
+  S.current=id;S.history=[];S.future=[];render()});
+ $$('.thumb').forEach(t=>t.ondblclick=()=>{S.view='loupe';render()});
+ bindFilmstrip();bindMetadata();
+ if(S.view==='loupe')renderDevelopCanvas();
+ $$('video[data-vid]').forEach(async v=>{const ph=S.photos.find(x=>x.id===v.dataset.vid);
+  if(ph)v.src=URL.createObjectURL(ph.blob)})}
+function renderLibraryStageOnly(){const q=S.filter.q;renderLibrary();
+ const s=$('#search');s.focus();s.setSelectionRange(q.length,q.length)}
+function metadataHTML(p){const e=p.exif||{};
+ const fmtT=v=>v?(v>=1?v+'s':'1/'+Math.round(1/v)+'s'):'—';
+ return`<h3>中繼資料</h3>
+ <div class="row"><label>評級</label><span>${[1,2,3,4,5].map(n=>
+  `<button data-rate="${n}" class="${p.rating>=n?'on':''}">★</button>`).join('')}
+  <button data-rate="0">清除</button></span></div>
+ <div class="row"><label>旗標</label><button data-flag="1" class="${p.flag===1?'on':''}">⚑ 選取</button>
+  <button data-flag="0" class="${p.flag===0?'on':''}">未標記</button>
+  <button data-flag="-1" class="${p.flag===-1?'on':''}">✕ 拒絕</button></div>
+ <div class="row"><label>顏色標籤</label>${['red','yellow','green','blue','purple',''].map(c=>
+  `<button data-label="${c}" class="${p.label===c?'on':''}">${c?`<span class="lbl-${c}">●</span>`:'無'}</button>`).join('')}</div>
+ <div class="row"><label>標題</label><input id="mTitle" value="${esc(p.title)}" style="flex:1"></div>
+ <div class="row"><label>說明</label><input id="mCaption" value="${esc(p.caption)}" style="flex:1"></div>
+ <div class="row"><label>作者</label><input id="mCreator" value="${esc(p.creator)}" style="flex:1"></div>
+ <div class="row"><label>版權</label><input id="mCopyright" value="${esc(p.copyright)}" style="flex:1"></div>
+ <div class="row"><label>關鍵字</label><input id="mKw" value="${esc(p.keywords.join(', '))}" style="flex:1" placeholder="風景/山, 旅行"></div>
+ <div class="small">關鍵字階層用 / 分隔，如「風景/山」。</div>
+ ${p.type==='video'?`<h3>影片</h3><video id="vidPlayer" controls style="width:100%" src=""></video>
+  <div class="row"><label>修剪起點(秒)</label><input id="trimS" type="number" step="0.1" value="${p.trim.start}"></div>
+  <div class="row"><label>修剪終點(秒)</label><input id="trimE" type="number" step="0.1" value="${p.trim.end}"></div>
+  <div class="row"><button id="posterBtn">擷取目前畫格為照片</button><button id="trimSave">儲存修剪</button></div>`:''}
+ <h3>EXIF / 檔案</h3><div class="small">
+ 檔名 ${esc(p.name)}<br>尺寸 ${p.w}×${p.h} · ${(p.size/1048576).toFixed(2)} MB · ${esc(p.ext.toUpperCase())}<br>
+ ${p.rawMode?'解碼：'+esc(p.rawMode)+'<br>':''}
+ 相機 ${esc(e.make||'')} ${esc(e.model||'—')}<br>
+ 曝光 ${fmtT(e.exposureTime)} · f/${e.fNumber?e.fNumber.toFixed(1):'—'} · ISO ${e.iso||'—'} · 焦距 ${e.focalLength?Math.round(e.focalLength)+'mm':'—'}<br>
+ 拍攝 ${esc(e.dateOriginal||e.datetime||p.taken||'—')}<br>
+ GPS ${p.lat!=null?p.lat.toFixed(5)+', '+p.lon.toFixed(5):'無'}<br>
+ 資料夾 ${esc(p.folder)}<br>雜湊 ${p.hash.slice(0,16)}…</div>
+ <div class="row"><button id="sidecarBtn">匯出設定檔（photolabs JSON）</button>
+ <button id="sidecarIn">匯入設定檔</button>
+ <input type="file" id="sidecarFile" accept=".json" class="hidden"></div>`}
+function bindMetadata(){const p=cur();if(!p)return;
+ $$('[data-rate]').forEach(b=>b.onclick=async()=>{p.rating=+b.dataset.rate;await savePhoto(p);render()});
+ $$('[data-flag]').forEach(b=>b.onclick=async()=>{p.flag=+b.dataset.flag;await savePhoto(p);render()});
+ $$('[data-label]').forEach(b=>b.onclick=async()=>{p.label=b.dataset.label;await savePhoto(p);render()});
+ const bind=(id,fn)=>{const el=$(id);if(el)el.onchange=async()=>{fn(el.value);await savePhoto(p);render()}};
+ bind('#mTitle',v=>p.title=v);bind('#mCaption',v=>p.caption=v);
+ bind('#mCreator',v=>p.creator=v);bind('#mCopyright',v=>p.copyright=v);
+ bind('#mKw',v=>p.keywords=v.split(/[,，]/).map(s=>s.trim()).filter(Boolean));
+ if(p.type==='video'){const v=$('#vidPlayer');v.src=URL.createObjectURL(p.blob);
+  $('#trimSave').onclick=async()=>{p.trim={start:+$('#trimS').value,end:+$('#trimE').value};
+   await savePhoto(p);toast('修剪已儲存（非破壞性）')};
+  $('#posterBtn').onclick=async()=>{const c=document.createElement('canvas');
+   c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);
+   const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.95));
+   const np={...structuredClone({...p,blob:undefined}),id:uid(),type:'photo',ext:'jpg',
+    name:p.name.replace(/\.[^.]+$/,'')+'-畫格.jpg',blob,w:c.width,h:c.height,
+    thumb:await makeThumb(blob),settings:defaultSettings(),virtualOf:null,hash:await sha256(await blob.arrayBuffer())};
+   S.photos.push(np);await savePhoto(np);toast('已擷取畫格為照片');render()}}
+ const sb=$('#sidecarBtn');if(sb)sb.onclick=()=>download(new Blob([JSON.stringify(
+  {app:'photolabs-photo-studio',version:1,name:p.name,settings:p.settings,rating:p.rating,flag:p.flag,
+   label:p.label,keywords:p.keywords,title:p.title,caption:p.caption,creator:p.creator,copyright:p.copyright},
+  null,2)],{type:'application/json'}),p.name.replace(/\.[^.]+$/,'')+'.photolabs.json');
+ const si=$('#sidecarIn');if(si)si.onclick=()=>$('#sidecarFile').click();
+ const sf=$('#sidecarFile');if(sf)sf.onchange=async()=>{const f=sf.files[0];if(!f)return;
+  const j=JSON.parse(await f.text());if(j.settings)p.settings=deepMerge(defaultSettings(),j.settings);
+  Object.assign(p,{rating:j.rating??p.rating,flag:j.flag??p.flag,label:j.label??p.label,
+   keywords:j.keywords||p.keywords,title:j.title??p.title,caption:j.caption??p.caption});
+  await savePhoto(p);toast('設定檔已套用');render()}}
+/* HDR exposure fusion + panorama stitch (traditional algorithms) */
+async function addMergedPhoto(canvas,name,note){const blob=await new Promise(r=>canvas.toBlob(r,'image/jpeg',.95));
+ const p={id:uid(),name,origName:name,folder:'（合成）',type:'photo',ext:'jpg',size:blob.size,
+  w:canvas.width,h:canvas.height,hash:await sha256(await blob.arrayBuffer()),blob,
+  thumb:await makeThumb(blob),rating:0,flag:0,label:'',keywords:[],collections:[],title:'',caption:note,
+  creator:'',copyright:'',exif:{},rawMode:note,settings:defaultSettings(),snapshots:[],history:[],
+  added:Date.now(),taken:new Date().toISOString(),lat:null,lon:null,virtualOf:null,trim:{start:0,end:0}};
+ S.photos.push(p);await savePhoto(p);S.current=p.id;S.sel=new Set([p.id]);render();return p}
+async function mergeHDR(){const list=selected().filter(p=>p.type==='photo');
+ if(list.length<2)return toast('HDR 合併需要選取至少 2 張（建議不同曝光）');
+ toast('HDR 曝光融合中…');
+ const renders=[];for(const p of list)renders.push(await renderPhoto(p,1600));
+ const w=Math.min(...renders.map(c=>c.width)),h=Math.min(...renders.map(c=>c.height));
+ const datas=renders.map(c=>{const t=document.createElement('canvas');t.width=w;t.height=h;
+  t.getContext('2d').drawImage(c,0,0,w,h);return t.getContext('2d').getImageData(0,0,w,h).data});
+ const out=document.createElement('canvas');out.width=w;out.height=h;
+ const ctx=out.getContext('2d'),id=ctx.createImageData(w,h);
+ for(let i=0;i<w*h;i++){let tw=0;const acc=[0,0,0];
+  for(const d of datas){const r=d[i*4],g=d[i*4+1],b=d[i*4+2],lum=(.2126*r+.7152*g+.0722*b)/255;
+   const sat=Math.max(r,g,b)-Math.min(r,g,b);
+   const weight=Math.exp(-Math.pow(lum-.5,2)/.08)*(1+sat/255);tw+=weight;
+   acc[0]+=r*weight;acc[1]+=g*weight;acc[2]+=b*weight}
+  id.data[i*4]=acc[0]/tw;id.data[i*4+1]=acc[1]/tw;id.data[i*4+2]=acc[2]/tw;id.data[i*4+3]=255}
+ ctx.putImageData(id,0,0);
+ await addMergedPhoto(out,'HDR合併-'+list.length+'張.jpg','HDR 曝光融合（傳統加權融合，非 AI）');
+ toast('HDR 合併完成')}
+async function mergePano(){const list=selected().filter(p=>p.type==='photo');
+ if(list.length<2)return toast('全景合併需要選取至少 2 張（由左至右）');
+ toast('全景拼接中（特徵比對重疊區）…');
+ let acc=await renderPhoto(list[0],1400);
+ for(let k=1;k<list.length;k++){const next=await renderPhoto(list[k],1400);
+  const h=Math.min(acc.height,next.height);
+  const gray=c=>{const t=document.createElement('canvas');t.width=c.width;t.height=h;
+   const x=t.getContext('2d');x.drawImage(c,0,0,c.width,h);
+   const d=x.getImageData(0,0,c.width,h).data,g=new Float32Array(c.width*h);
+   for(let i=0;i<g.length;i++)g[i]=.2126*d[i*4]+.7152*d[i*4+1]+.0722*d[i*4+2];return g};
+  const ga=gray(acc),gb=gray(next);let best={shift:Math.round(next.width*.5),err:1e18};
+  const step=Math.max(2,Math.round(h/120));
+  for(let shift=Math.round(next.width*.15);shift<next.width*.9;shift+=4){
+   let err=0,n=0;const overlap=acc.width-shift;if(overlap<20)continue;
+   for(let y=0;y<h;y+=step)for(let x=0;x<overlap;x+=step){
+    const d=ga[y*acc.width+shift+x]-gb[y*next.width+x];err+=d*d;n++}
+   err/=n;if(err<best.err)best={shift,err}}
+  const out=document.createElement('canvas');
+  out.width=best.shift+next.width;out.height=h;const ctx=out.getContext('2d');
+  ctx.drawImage(acc,0,0,acc.width,h);
+  const overlap=acc.width-best.shift;
+  for(let x=0;x<next.width;x++){const a=x<overlap?x/overlap:1;ctx.globalAlpha=a;
+   ctx.drawImage(next,x,0,1,h,best.shift+x,0,1,h)}
+  ctx.globalAlpha=1;acc=out}
+ await addMergedPhoto(acc,'全景合併-'+list.length+'張.jpg','全景拼接（重疊比對＋羽化混合，非 AI）');
+ toast('全景合併完成')}
+
+/* ---------- Develop ---------- */
+function renderDevelop(){const p=cur();
+ $('#left').innerHTML=`<h3>預覽</h3><canvas id="hist"></canvas>
+ <h3>設定檔（Profile）</h3><div class="list">${Object.entries(PROFILES).map(([k,v])=>
+  `<div data-profile="${k}" class="${p&&p.settings.profile===k?'on':''}">${v.name}</div>`).join('')}</div>
+ <h3>預設集</h3><div class="list">${BUILTIN_PRESETS.concat(S.presets).map((pr,i)=>
+  `<div data-preset="${i}">${esc(pr.name)}${i>=BUILTIN_PRESETS.length?'（自訂）':''}</div>`).join('')}</div>
+ <div class="row"><button id="savePreset">儲存目前為預設集</button></div>
+ <div class="row"><button id="expPreset">匯出預設集</button><button id="impPreset">匯入預設集</button>
+ <input type="file" id="presetFile" accept=".json" class="hidden"></div>
+ <h3>快照</h3><div class="list">${(p?.snapshots||[]).map((s,i)=>
+  `<div data-snap="${i}">${esc(s.name)}</div>`).join('')||'<div class="small">尚無</div>'}</div>
+ <div class="row"><button id="newSnap">＋快照</button></div>
+ <h3>歷史紀錄</h3><div class="small">${S.historyLog.slice(-14).reverse().map(h=>
+  `${h.time} ${esc(h.label)}`).join('<br>')||'尚無編輯'}</div>
+ <div class="row"><button id="undoBtn">復原</button><button id="redoBtn">重做</button></div>
+ <div class="row"><button id="copySet">複製設定</button><button id="pasteSet">貼上設定</button></div>
+ <div class="row"><button id="batchSet">套用到已選 ${S.sel.size} 張</button></div>
+ <div class="row"><button id="resetSet">重設全部</button></div>`;
+ $('#stage').innerHTML=`<div class="toolbar">
+  ${[['none','檢視'],['crop','裁切'],['brush','遮色片筆刷'],['linear','線性漸層'],['radial','放射漸層'],
+     ['spot','修復/仿製'],['redeye','紅眼'],['guided','引導直立']].map(([t,n])=>
+   `<button data-tool="${t}" class="${S.tool===t?'on':''}">${n}</button>`).join('')}
+  <button id="beforeBtn">按住看原圖</button>
+  <button id="zoomOut">－</button><span id="zoomVal">${Math.round(S.zoom*100)}%</span><button id="zoomIn">＋</button>
+  <label class="small"><input type="checkbox" id="proofChk" ${p?.settings.softProof?'checked':''}> 軟打樣模擬</label>
+  </div>
+  <div id="canvasWrap"><canvas id="view"></canvas><canvas id="overlay"></canvas></div>
+  ${filmstripHTML()}`;
+ if(!p){$('#right').innerHTML='<div class="small">先匯入並選一張照片</div>';return}
+ const st=p.settings;
+ $('#right').innerHTML=`
+ <h3>基本</h3>
+ ${S_('色溫','temp',-100,100)}${S_('色調','tint',-100,100)}
+ ${S_('曝光','exposure',-5,5,.05,'f2')}${S_('對比','contrast',-100,100)}
+ ${S_('亮部','highlights',-100,100)}${S_('陰影','shadows',-100,100)}
+ ${S_('白色','whites',-100,100)}${S_('黑色','blacks',-100,100)}
+ ${S_('紋理','texture',-100,100)}${S_('清晰度','clarity',-100,100)}${S_('去朦朧','dehaze',-100,100)}
+ ${S_('鮮豔度','vibrance',-100,100)}${S_('飽和度','saturation',-100,100)}
+ <h3>色調曲線</h3>
+ <div class="row">${['rgb','r','g','b'].map(c=>`<button data-curvech="${c}" class="${st.curve.channel===c?'on':''}">${{rgb:'RGB',r:'紅',g:'綠',b:'藍'}[c]}</button>`).join('')}
+ <button id="curveReset">重設曲線</button></div>
+ <canvas id="curve"></canvas><div class="small">點按新增控制點，拖曳移動，雙擊刪除。</div>
+ ${S_('參數亮部','curve.param.highlights',-100,100)}${S_('參數亮調','curve.param.lights',-100,100)}
+ ${S_('參數暗調','curve.param.darks',-100,100)}${S_('參數陰影','curve.param.shadows',-100,100)}
+ <h3>HSL / 彩色混合器</h3>
+ ${HSL8.map(c=>`<div class="small" style="color:#ddd;margin-top:6px">${HSL_ZH[c]}</div>
+  ${S_('色相','hsl.'+c+'.h',-100,100)}${S_('飽和','hsl.'+c+'.s',-100,100)}${S_('明度','hsl.'+c+'.l',-100,100)}`).join('')}
+ <h3>色彩分級</h3>
+ ${[['shadows','陰影'],['midtones','中間調'],['highlights','亮部']].map(([z,n])=>
+  `<div class="small" style="color:#ddd;margin-top:6px">${n}</div>
+   ${S_('色相','grade.'+z+'.h',0,360)}${S_('飽和','grade.'+z+'.s',0,100)}${S_('明度','grade.'+z+'.l',-100,100)}`).join('')}
+ ${S_('平衡','grade.balance',-100,100)}
+ <h3>細節</h3>
+ ${S_('銳利化','detail.sharpen',0,150)}${S_('半徑','detail.radius',.5,3,.1,'f2')}
+ ${S_('細節','detail.detail',0,100)}${S_('遮罩','detail.masking',0,100)}
+ ${S_('明度雜訊抑制','detail.nrLum',0,100)}${S_('色彩雜訊抑制','detail.nrColor',0,100)}
+ <div class="small">傳統訊號處理（反銳化遮罩／雙邊近似模糊），無 AI。</div>
+ <h3>鏡頭校正</h3>
+ ${S_('扭曲','lens.distortion',-100,100)}${S_('暗角','lens.vignette',-100,100)}
+ ${S_('色差 紅','lens.caR',-100,100)}${S_('色差 藍','lens.caB',-100,100)}
+ <h3>變形 / 直立</h3>
+ ${S_('垂直','transform.vertical',-100,100)}${S_('水平','transform.horizontal',-100,100)}
+ ${S_('旋轉','transform.rotate',-45,45,.1,'f2')}${S_('縮放','transform.scale',50,150)}
+ ${S_('長寬比','transform.aspect',-100,100)}
+ <h3>效果</h3>
+ ${S_('裁切後暗角','effects.vignette',-100,100)}${S_('中點','effects.midpoint',0,100)}
+ ${S_('羽化','effects.feather',0,100)}${S_('顆粒','effects.grain',0,100)}
+ ${S_('顆粒大小','effects.grainSize',0,100)}${S_('粗糙度','effects.roughness',0,100)}
+ <h3>校準</h3>
+ ${S_('陰影色調','calib.shadowTint',-100,100)}
+ ${S_('紅原色色相','calib.redH',-100,100)}${S_('紅原色飽和','calib.redS',-100,100)}
+ ${S_('綠原色色相','calib.greenH',-100,100)}${S_('綠原色飽和','calib.greenS',-100,100)}
+ ${S_('藍原色色相','calib.blueH',-100,100)}${S_('藍原色飽和','calib.blueS',-100,100)}
+ <h3>裁切</h3>
+ <div class="row"><label>比例</label><select id="cropAspect">
+  ${['free','1:1','4:5','3:2','16:9','4:3'].map(a=>`<option ${st.crop.aspect===a?'selected':''}>${a}</option>`).join('')}</select>
+  <button id="flipH">水平翻轉</button><button id="flipV">垂直翻轉</button></div>
+ ${S_('拉直角度','crop.angle',-45,45,.1,'f2')}
+ <div class="row"><button id="cropReset">重設裁切</button></div>
+ <div class="small">裁切工具：在畫面上拖曳框選範圍。</div>
+ <h3>遮色片（傳統工具）</h3>
+ <div id="maskList">${st.masks.map((m,i)=>`<div class="maskItem">
+   <div class="row"><b>遮色片 ${i+1}</b><span class="small">${m.components.map(c=>c.type).join('+')}</span>
+   <button data-masksel="${i}" class="${S.activeMask===i?'on':''}">編輯</button>
+   <button data-maskinv="${i}">${m.invert?'已反轉':'反轉'}</button>
+   <button data-maskdel="${i}">刪除</button></div>
+   ${S.activeMask===i?maskAdjHTML(m,i):''}</div>`).join('')||'<div class="small">尚無。用上方工具在畫面建立。</div>'}</div>
+ <div class="row"><button id="lumMask">＋明度範圍遮色片</button><button id="colMask">＋色彩範圍遮色片</button></div>
+ <div class="row"><label>組合模式</label><select id="maskMode">
+  <option value="add">加入</option><option value="subtract">減去</option><option value="intersect">交集</option></select></div>
+ <div class="small">新筆刷/漸層/範圍會以此模式加入目前編輯的遮色片；未選遮色片時建立新的。</div>
+ <h3>修復點</h3><div class="small">${st.spots.length} 個修復/仿製點，${st.redeyes.length} 個紅眼修正
+ <button id="clearSpots">清除全部</button></div>
+ <h3>軟打樣</h3>${S_('紙白模擬','proofPaper',0,100)}${S_('色域壓縮','proofGamut',0,100)}
+ <div class="small">近似模擬（非 ICC 色彩管理），僅供預覽參考。</div>`;
+ bindSliders($('#right'));
+ $$('#left [data-profile]').forEach(el=>el.onclick=()=>{pushHistory('設定檔');
+  p.settings.profile=el.dataset.profile;savePhoto(p);render()});
+ const allPresets=BUILTIN_PRESETS.concat(S.presets);
+ $$('#left [data-preset]').forEach(el=>el.onclick=()=>{pushHistory('套用預設集');
+  deepMerge(p.settings,structuredClone(allPresets[+el.dataset.preset].s));
+  savePhoto(p);render();toast('已套用預設集')});
+ $('#savePreset').onclick=async()=>{const n=prompt('預設集名稱');if(!n)return;
+  S.presets.push({name:n,s:structuredClone(p.settings)});await persistMeta();render()};
+ $('#expPreset').onclick=()=>download(new Blob([JSON.stringify(
+  {app:'photolabs-presets',presets:S.presets},null,2)],{type:'application/json'}),'photolabs預設集.json');
+ $('#impPreset').onclick=()=>$('#presetFile').click();
+ $('#presetFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;
+  const j=JSON.parse(await f.text());S.presets.push(...(j.presets||[]));
+  await persistMeta();render();toast('預設集已匯入')};
+ $('#newSnap').onclick=async()=>{const n=prompt('快照名稱','快照 '+(p.snapshots.length+1));if(!n)return;
+  p.snapshots.push({name:n,settings:structuredClone(p.settings)});await savePhoto(p);render()};
+ $$('#left [data-snap]').forEach(el=>el.onclick=()=>{pushHistory('還原快照');
+  p.settings=structuredClone(p.snapshots[+el.dataset.snap].settings);savePhoto(p);render()});
+ $('#undoBtn').onclick=undo;$('#redoBtn').onclick=redo;
+ $('#copySet').onclick=()=>{S.copied=structuredClone(p.settings);toast('設定已複製')};
+ $('#pasteSet').onclick=()=>{if(!S.copied)return toast('尚未複製設定');
+  pushHistory('貼上設定');p.settings=structuredClone(S.copied);savePhoto(p);render()};
+ $('#batchSet').onclick=async()=>{for(const ph of selected()){ph.settings=structuredClone(p.settings);
+  await savePhoto(ph)}toast(`已套用到 ${S.sel.size} 張`)};
+ $('#resetSet').onclick=()=>{pushHistory('重設');p.settings=defaultSettings();savePhoto(p);render()};
+ $$('#stage [data-tool]').forEach(b=>b.onclick=()=>{S.tool=b.dataset.tool;render()});
+ const bb=$('#beforeBtn');
+ bb.onpointerdown=()=>renderDevelopCanvas(true);bb.onpointerup=bb.onpointerleave=()=>renderDevelopCanvas(false);
+ $('#zoomIn').onclick=()=>{S.zoom=clamp(S.zoom*1.25,.25,4);renderDevelopCanvas()};
+ $('#zoomOut').onclick=()=>{S.zoom=clamp(S.zoom/1.25,.25,4);renderDevelopCanvas()};
+ $('#proofChk').onchange=e=>{p.settings.softProof=e.target.checked;savePhoto(p);scheduleRender()};
+ $$('[data-curvech]').forEach(b=>b.onclick=()=>{p.settings.curve.channel=b.dataset.curvech;render()});
+ $('#curveReset').onclick=()=>{pushHistory('重設曲線');
+  p.settings.curve.points[p.settings.curve.channel]=[[0,0],[255,255]];savePhoto(p);render()};
+ drawCurve();bindCurve();bindOverlay();bindFilmstrip();
+ $('#cropAspect').onchange=e=>{p.settings.crop.aspect=e.target.value;savePhoto(p)};
+ $('#flipH').onclick=()=>{p.settings.crop.flipH=!p.settings.crop.flipH;savePhoto(p);scheduleRender()};
+ $('#flipV').onclick=()=>{p.settings.crop.flipV=!p.settings.crop.flipV;savePhoto(p);scheduleRender()};
+ $('#cropReset').onclick=()=>{pushHistory('重設裁切');
+  p.settings.crop={x:0,y:0,w:1,h:1,angle:0,flipH:false,flipV:false,aspect:'free'};savePhoto(p);render()};
+ $$('[data-masksel]').forEach(b=>b.onclick=()=>{S.activeMask=+b.dataset.masksel;render()});
+ $$('[data-maskinv]').forEach(b=>b.onclick=()=>{const m=p.settings.masks[+b.dataset.maskinv];
+  m.invert=!m.invert;savePhoto(p);render()});
+ $$('[data-maskdel]').forEach(b=>b.onclick=()=>{p.settings.masks.splice(+b.dataset.maskdel,1);
+  S.activeMask=null;savePhoto(p);render()});
+ bindMaskAdj();
+ $('#lumMask').onclick=()=>{const c=prompt('明度中心 0–1','0.5'),r=prompt('範圍 0.03–0.5','0.25');
+  if(c===null)return;addMaskComponent({type:'luminance',center:+c,range:+r,mode:$('#maskMode').value})};
+ $('#colMask').onclick=()=>{const h=prompt('色相 0–360','210'),r=prompt('範圍（度）','40');
+  if(h===null)return;addMaskComponent({type:'color',hue:+h,range:+r,mode:$('#maskMode').value})};
+ $('#clearSpots').onclick=()=>{p.settings.spots=[];p.settings.redeyes=[];savePhoto(p);render()};
+ renderDevelopCanvas()}
+function maskAdjHTML(m,i){const a=m.adj;
+ const row=(label,key,min,max,step=1)=>`<div class="row"><label>${label}</label>
+  <input type="range" data-maskadj="${key}" min="${min}" max="${max}" step="${step}" value="${a[key]||0}">
+  <span class="val">${a[key]||0}</span></div>`;
+ return row('曝光','exposure',-3,3,.05)+row('對比','contrast',-100,100)+row('亮部','highlights',-100,100)
+  +row('陰影','shadows',-100,100)+row('色溫','temp',-100,100)+row('色調','tint',-100,100)
+  +row('飽和度','saturation',-100,100)+row('清晰度','clarity',-100,100)+row('去朦朧','dehaze',-100,100)}
+function bindMaskAdj(){const p=cur();if(S.activeMask===null)return;
+ const m=p.settings.masks[S.activeMask];if(!m)return;
+ $$('[data-maskadj]').forEach(inp=>inp.oninput=()=>{m.adj[inp.dataset.maskadj]=parseFloat(inp.value);
+  inp.parentElement.querySelector('.val').textContent=inp.value;
+  pushHistoryThrottled('遮色片調整');scheduleRender();savePhoto(p)})}
+function addMaskComponent(comp){const p=cur();pushHistory('遮色片');
+ if(S.activeMask===null||!p.settings.masks[S.activeMask]){
+  p.settings.masks.push({components:[comp],invert:false,
+   adj:{exposure:0,contrast:0,highlights:0,shadows:0,temp:0,tint:0,saturation:0,clarity:0,dehaze:0}});
+  S.activeMask=p.settings.masks.length-1}
+ else p.settings.masks[S.activeMask].components.push(comp);
+ savePhoto(p);render()}
+function drawCurve(){const cv=$('#curve');if(!cv)return;const p=cur(),ch=p.settings.curve.channel;
+ cv.width=cv.clientWidth*2;cv.height=360;const ctx=cv.getContext('2d'),w=cv.width,h=cv.height;
+ ctx.fillStyle='#111';ctx.fillRect(0,0,w,h);ctx.strokeStyle='#333';
+ for(let i=1;i<4;i++){ctx.beginPath();ctx.moveTo(w*i/4,0);ctx.lineTo(w*i/4,h);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(0,h*i/4);ctx.lineTo(w,h*i/4);ctx.stroke()}
+ const lut=curveLUT(p.settings.curve.points[ch]);
+ ctx.strokeStyle={rgb:'#e8e2d8',r:'#e05555',g:'#6fce62',b:'#5b9be8'}[ch];ctx.lineWidth=3;ctx.beginPath();
+ for(let x=0;x<256;x++){const px=x/255*w,py=h-lut[x]/255*h;x?ctx.lineTo(px,py):ctx.moveTo(px,py)}
+ ctx.stroke();ctx.fillStyle='#c98a3d';
+ for(const[px,py]of p.settings.curve.points[ch]){ctx.beginPath();
+  ctx.arc(px/255*w,h-py/255*h,9,0,7);ctx.fill()}}
+function bindCurve(){const cv=$('#curve');if(!cv)return;const p=cur();let drag=-1;
+ const pos=e=>{const r=cv.getBoundingClientRect();
+  return[clamp((e.clientX-r.left)/r.width,0,1)*255,clamp(1-(e.clientY-r.top)/r.height,0,1)*255]};
+ cv.onpointerdown=e=>{const[x,y]=pos(e),pts=p.settings.curve.points[p.settings.curve.channel];
+  drag=pts.findIndex(([px,py])=>Math.hypot(px-x,py-y)<16);
+  if(drag<0){pts.push([Math.round(x),Math.round(y)]);pts.sort((a,b)=>a[0]-b[0]);
+   drag=pts.findIndex(([px])=>px===Math.round(x));pushHistory('曲線')}
+  cv.setPointerCapture(e.pointerId)};
+ cv.onpointermove=e=>{if(drag<0)return;const[x,y]=pos(e);
+  const pts=p.settings.curve.points[p.settings.curve.channel];
+  pts[drag]=[drag===0?0:drag===pts.length-1?255:Math.round(x),Math.round(y)];
+  drawCurve();scheduleRender();savePhoto(p)};
+ cv.onpointerup=()=>drag=-1;
+ cv.ondblclick=e=>{const[x,y]=pos(e),pts=p.settings.curve.points[p.settings.curve.channel];
+  const i=pts.findIndex(([px,py])=>Math.hypot(px-x,py-y)<16);
+  if(i>0&&i<pts.length-1){pts.splice(i,1);drawCurve();scheduleRender();savePhoto(p)}}}
+function bindOverlay(){const ov=$('#overlay');if(!ov)return;const p=cur();
+ let start=null,stroke=null;
+ const pos=e=>{const r=ov.getBoundingClientRect();
+  return[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]};
+ ov.onpointerdown=e=>{const[x,y]=pos(e);start=[x,y];ov.setPointerCapture(e.pointerId);
+  if(S.tool==='brush'){stroke={size:.06,feather:.03,flow:.85,pts:[[x,y]]}}
+  else if(S.tool==='spot'){const mode=e.altKey?'clone':'heal';
+   p.settings.spots.push({x,y,r:.035,mode,src:mode==='clone'?[clamp(x+.08,0,1),y]:null});
+   pushHistory('修復點');savePhoto(p);scheduleRender();toast(mode==='clone'?'仿製點（Alt+點按）':'修復點')}
+  else if(S.tool==='redeye'){p.settings.redeyes.push({x,y,r:.03});
+   pushHistory('紅眼修正');savePhoto(p);scheduleRender()}};
+ ov.onpointermove=e=>{if(!start)return;const[x,y]=pos(e);
+  if(S.tool==='brush'&&stroke)stroke.pts.push([x,y]);
+  const ctx=ov.getContext('2d');ctx.clearRect(0,0,ov.width,ov.height);
+  ctx.strokeStyle='#c98a3d';ctx.lineWidth=2;
+  if(['crop','linear','radial','guided'].includes(S.tool)){
+   if(S.tool==='radial'){ctx.beginPath();
+    ctx.ellipse(start[0]*ov.width,start[1]*ov.height,
+     Math.abs(x-start[0])*ov.width,Math.abs(y-start[1])*ov.height,0,0,7);ctx.stroke()}
+   else{ctx.beginPath();ctx.moveTo(start[0]*ov.width,start[1]*ov.height);
+    ctx.lineTo(x*ov.width,y*ov.height);ctx.stroke();
+    if(S.tool==='crop')ctx.strokeRect(start[0]*ov.width,start[1]*ov.height,
+     (x-start[0])*ov.width,(y-start[1])*ov.height)}}};
+ ov.onpointerup=e=>{if(!start)return;const[x,y]=pos(e);const[x0,y0]=start;start=null;
+  const mode=$('#maskMode')?.value||'add';
+  if(S.tool==='brush'&&stroke&&stroke.pts.length>1)
+   addMaskComponent({type:'brush',strokes:[stroke],mode});
+  else if(S.tool==='linear'&&Math.hypot(x-x0,y-y0)>.03)
+   addMaskComponent({type:'linear',x0,y0,x1:x,y1:y,mode});
+  else if(S.tool==='radial'&&Math.abs(x-x0)>.02)
+   addMaskComponent({type:'radial',cx:x0,cy:y0,rx:Math.abs(x-x0),ry:Math.abs(y-y0),feather:.35,mode});
+  else if(S.tool==='crop'&&Math.abs(x-x0)>.03&&Math.abs(y-y0)>.03){
+   pushHistory('裁切');const cr=p.settings.crop;
+   let nx=cr.x+Math.min(x0,x)*cr.w,ny=cr.y+Math.min(y0,y)*cr.h,
+       nw=Math.abs(x-x0)*cr.w,nh=Math.abs(y-y0)*cr.h;
+   if(cr.aspect!=='free'){const[aw,ah]=cr.aspect.split(':').map(Number);
+    const target=(aw/ah)*(p.h/p.w);if(nw/nh>target)nw=nh*target;else nh=nw/target}
+   Object.assign(cr,{x:nx,y:ny,w:nw,h:nh});savePhoto(p);render()}
+  else if(S.tool==='guided'&&Math.hypot(x-x0,y-y0)>.05){
+   const ang=Math.atan2(y-y0,x-x0)*180/Math.PI;
+   const straight=ang>45?ang-90:ang<-45?ang+90:ang;
+   pushHistory('引導直立');p.settings.crop.angle=clamp(-straight,-45,45);
+   savePhoto(p);render();toast('已依引導線拉直 '+p.settings.crop.angle.toFixed(1)+'°')}
+  stroke=null};
+ ov.onwheel=e=>{e.preventDefault();S.zoom=clamp(S.zoom*(e.deltaY<0?1.12:1/1.12),.25,4);
+  const zv=$('#zoomVal');if(zv)zv.textContent=Math.round(S.zoom*100)+'%';renderDevelopCanvas()}}
+
+/* ---------- Map (offline coordinate map; no external tiles) ---------- */
+function renderMap(){const withGPS=S.photos.filter(p=>p.lat!=null);
+ $('#left').innerHTML=`<h3>地圖</h3><div class="small">有 GPS 的照片 ${withGPS.length} 張。<br>
+ 離線座標地圖（經緯度格線＋照片圖釘），不載入外部圖磚。<br>點地圖可把位置指派給目前照片。</div>
+ <div class="list">${withGPS.map(p=>`<div data-gps="${p.id}" class="${p.id===S.current?'on':''}">
+  ${esc(p.name)}<br><span class="small">${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}</span></div>`).join('')}</div>`;
+ $('#stage').innerHTML=`<div class="toolbar"><span>經緯度地圖</span>
+  <button id="osmBtn">在 OpenStreetMap 開啟目前照片位置</button></div>
+  <canvas id="mapCanvas"></canvas>${filmstripHTML()}`;
+ $('#right').innerHTML=cur()?metadataHTML(cur()):'';
+ const cv=$('#mapCanvas');cv.width=cv.clientWidth*2||1200;cv.height=(cv.clientHeight||500)*2;
+ const ctx=cv.getContext('2d'),w=cv.width,h=cv.height;
+ const px=lon=>(lon+180)/360*w,py=lat=>(90-lat)/180*h;
+ ctx.fillStyle='#10161c';ctx.fillRect(0,0,w,h);ctx.strokeStyle='#2a3644';ctx.fillStyle='#7d8ea3';
+ ctx.font='22px sans-serif';
+ for(let lon=-180;lon<=180;lon+=30){ctx.beginPath();ctx.moveTo(px(lon),0);ctx.lineTo(px(lon),h);ctx.stroke();
+  ctx.fillText(lon+'°',px(lon)+6,28)}
+ for(let lat=-60;lat<=60;lat+=30){ctx.beginPath();ctx.moveTo(0,py(lat));ctx.lineTo(w,py(lat));ctx.stroke();
+  ctx.fillText(lat+'°',8,py(lat)-6)}
+ // rough Taiwan highlight box
+ ctx.strokeStyle='#c98a3d';ctx.lineWidth=3;
+ ctx.strokeRect(px(119.3),py(25.4),px(122.1)-px(119.3),py(21.8)-py(25.4));
+ ctx.fillStyle='#c98a3d';ctx.fillText('台灣',px(119.3),py(25.4)-8);
+ for(const p of withGPS){ctx.beginPath();ctx.arc(px(p.lon),py(p.lat),p.id===S.current?16:11,0,7);
+  ctx.fillStyle=p.id===S.current?'#e8b34b':'#5b9be8';ctx.fill();
+  ctx.fillStyle='#fff';ctx.fillText(p.name.slice(0,14),px(p.lon)+18,py(p.lat)+6)}
+ cv.onclick=async e=>{const r=cv.getBoundingClientRect(),p=cur();if(!p)return;
+  p.lon=(e.clientX-r.left)/r.width*360-180;p.lat=90-(e.clientY-r.top)/r.height*180;
+  await savePhoto(p);toast(`已指派位置 ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`);render()};
+ $$('#left [data-gps]').forEach(el=>el.onclick=()=>{S.current=el.dataset.gps;
+  S.sel=new Set([S.current]);render()});
+ $('#osmBtn').onclick=()=>{const p=cur();
+  if(p?.lat==null)return toast('目前照片沒有 GPS');
+  window.open(`https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lon}#map=13/${p.lat}/${p.lon}`,'_blank')};
+ bindFilmstrip();bindMetadata()}
+/* ---------- Book / Print / Slideshow / Web ---------- */
+let bookOpts={perPage:2,size:'A4',title:'我的相冊'},printOpts={cols:4,rows:5,size:'A4',caption:true};
+async function pageImages(list,maxDim=1000){const out=[];
+ for(const p of list.filter(x=>x.type==='photo'))out.push({p,canvas:await renderPhoto(p,maxDim)});
+ return out}
+function renderBook(){const list=selected().length?selected():filteredPhotos();
+ $('#left').innerHTML=`<h3>相冊</h3>
+ <div class="row"><label>書名</label><input id="bookTitle" value="${esc(bookOpts.title)}" style="flex:1"></div>
+ <div class="row"><label>每頁張數</label><select id="bookPer">${[1,2,4,6].map(n=>
+  `<option ${bookOpts.perPage===n?'selected':''}>${n}</option>`).join('')}</select></div>
+ <div class="row"><label>尺寸</label><select id="bookSize">${['A4','A5','方形'].map(n=>
+  `<option ${bookOpts.size===n?'selected':''}>${n}</option>`).join('')}</select></div>
+ <div class="small">使用已選照片（未選則用目前篩選結果），共 ${list.length} 張。</div>
+ <div class="row"><button id="bookPdf">匯出相冊 PDF</button></div>`;
+ const pages=[];for(let i=0;i<list.length;i+=bookOpts.perPage)pages.push(list.slice(i,i+bookOpts.perPage));
+ $('#stage').innerHTML=`<div style="overflow:auto;flex:1">
+  <div class="page" style="width:min(640px,92%)"><h1 style="text-align:center">${esc(bookOpts.title)}</h1>
+  <p style="text-align:center">photolabs</p></div>
+  ${pages.map(pg=>`<div class="page" style="width:min(640px,92%)"><div class="ph"
+   style="grid-template-columns:repeat(${bookOpts.perPage===1?1:2},1fr)">
+   ${pg.map(p=>`<figure style="margin:0"><img src="${p.thumb}">
+    <figcaption class="small" style="color:#555">${esc(p.title||p.name)}</figcaption></figure>`).join('')}
+   </div></div>`).join('')}</div>${filmstripHTML()}`;
+ $('#right').innerHTML='<div class="small">版面即時預覽；PDF 內嵌修圖後影像。</div>';
+ $('#bookTitle').onchange=e=>{bookOpts.title=e.target.value;render()};
+ $('#bookPer').onchange=e=>{bookOpts.perPage=+e.target.value;render()};
+ $('#bookSize').onchange=e=>{bookOpts.size=e.target.value;render()};
+ $('#bookPdf').onclick=async()=>{toast('產生相冊 PDF…');
+  const dims={A4:[595,842],A5:[420,595],'方形':[595,595]}[bookOpts.size];
+  const imgs=await pageImages(list,1200);const pdfPages=[];
+  pdfPages.push({w:dims[0],h:dims[1],draw:(ctx,w,h)=>{ctx.fillStyle='#222';
+   ctx.font='bold 36px sans-serif';ctx.textAlign='center';ctx.fillText(bookOpts.title,w/2,h/2)}});
+  for(let i=0;i<imgs.length;i+=bookOpts.perPage){const pg=imgs.slice(i,i+bookOpts.perPage);
+   pdfPages.push({w:dims[0],h:dims[1],draw:(ctx,w,h)=>{const cols=bookOpts.perPage===1?1:2;
+    const rows=Math.ceil(pg.length/cols),cw=(w-72)/cols,ch=(h-72)/rows;
+    pg.forEach((im,k)=>{const x=36+(k%cols)*cw,y=36+Math.floor(k/cols)*ch;
+     ctx.drawImage(im.canvas,x+4,y+4,cw-8,ch-28);
+     ctx.fillStyle='#444';ctx.font='11px sans-serif';ctx.textAlign='left';
+     ctx.fillText(im.p.title||im.p.name,x+6,y+ch-8)})}})}
+  download(await makePDF(pdfPages),bookOpts.title+'.pdf');toast('相冊 PDF 已匯出')};
+ bindFilmstrip()}
+function renderPrint(){const list=selected().length?selected():filteredPhotos();
+ $('#left').innerHTML=`<h3>列印</h3>
+ <div class="row"><label>欄</label><input id="prCols" type="number" min="1" max="8" value="${printOpts.cols}"></div>
+ <div class="row"><label>列</label><input id="prRows" type="number" min="1" max="10" value="${printOpts.rows}"></div>
+ <label class="small"><input type="checkbox" id="prCap" ${printOpts.caption?'checked':''}> 顯示檔名</label>
+ <div class="small">聯絡表（contact sheet），共 ${list.length} 張。</div>
+ <div class="row"><button id="printPdf">匯出列印 PDF</button><button id="printNow">直接列印</button></div>`;
+ $('#stage').innerHTML=`<div style="overflow:auto;flex:1"><div class="page" style="width:min(720px,94%)">
+  <div class="ph" style="grid-template-columns:repeat(${printOpts.cols},1fr)">
+  ${list.slice(0,printOpts.cols*printOpts.rows).map(p=>`<figure style="margin:0">
+   <img src="${p.thumb}">${printOpts.caption?`<figcaption class="small" style="color:#555">${esc(p.name)}</figcaption>`:''}
+   </figure>`).join('')}</div></div></div>${filmstripHTML()}`;
+ $('#right').innerHTML='<div class="small">輸出銳利化可在匯出對話框設定。</div>';
+ $('#prCols').onchange=e=>{printOpts.cols=+e.target.value;render()};
+ $('#prRows').onchange=e=>{printOpts.rows=+e.target.value;render()};
+ $('#prCap').onchange=e=>{printOpts.caption=e.target.checked;render()};
+ $('#printNow').onclick=()=>window.print();
+ $('#printPdf').onclick=async()=>{toast('產生列印 PDF…');
+  const imgs=await pageImages(list,800),per=printOpts.cols*printOpts.rows,pages=[];
+  for(let i=0;i<imgs.length;i+=per){const pg=imgs.slice(i,i+per);
+   pages.push({w:595,h:842,draw:(ctx,w,h)=>{const cw=(w-56)/printOpts.cols,ch=(h-56)/printOpts.rows;
+    pg.forEach((im,k)=>{const x=28+(k%printOpts.cols)*cw,y=28+Math.floor(k/printOpts.cols)*ch;
+     ctx.drawImage(im.canvas,x+3,y+3,cw-6,ch-(printOpts.caption?22:6));
+     if(printOpts.caption){ctx.fillStyle='#444';ctx.font='9px sans-serif';
+      ctx.fillText(im.p.name,x+4,y+ch-6)}})}})}
+  download(await makePDF(pages),'聯絡表.pdf');toast('列印 PDF 已匯出')};
+ bindFilmstrip()}
+let slideTimer=null,slideIdx=0,slideAudio=null;
+function renderSlideshow(){const list=(selected().length?selected():filteredPhotos()).filter(p=>p.type==='photo');
+ $('#left').innerHTML=`<h3>幻燈片</h3><div class="small">共 ${list.length} 張（已選優先）</div>
+ <div class="row"><label>每張秒數</label><input id="slideSec" type="number" value="4" min="1" max="30"></div>
+ <div class="row"><label>轉場</label><select id="slideTrans"><option>淡入淡出</option><option>滑動</option><option>縮放</option></select></div>
+ <div class="row"><label>背景音樂</label><input type="file" id="slideMusic" accept="audio/*"></div>
+ <div class="row"><button id="slidePlay">▶ 播放</button><button id="slideStop">停止</button></div>`;
+ $('#stage').innerHTML=`<div id="canvasWrap"><img id="slideImg" style="max-width:100%;max-height:100%;transition:opacity .8s,transform .8s">
+  <div id="slideCap" style="position:absolute;bottom:26px;left:0;right:0;text-align:center;font-size:18px;text-shadow:0 2px 8px #000"></div></div>
+  ${filmstripHTML()}`;
+ $('#right').innerHTML='<div class="small">播放時套用修圖設定渲染。</div>';
+ const show=async()=>{if(!list.length)return;const p=list[slideIdx%list.length];
+  const c=await renderPhoto(p,1600),img=$('#slideImg');if(!img)return;
+  const trans=$('#slideTrans').value;
+  img.style.opacity=0;img.style.transform=trans==='縮放'?'scale(1.06)':trans==='滑動'?'translateX(40px)':'none';
+  setTimeout(()=>{img.src=c.toDataURL('image/jpeg',.9);img.style.opacity=1;
+   img.style.transform='none';$('#slideCap').textContent=p.title||p.name},350);
+  slideIdx++};
+ $('#slidePlay').onclick=()=>{slideIdx=0;show();
+  clearInterval(slideTimer);slideTimer=setInterval(show,(+$('#slideSec').value||4)*1000);
+  const f=$('#slideMusic').files[0];
+  if(f){slideAudio=new Audio(URL.createObjectURL(f));slideAudio.loop=true;slideAudio.play()}};
+ $('#slideStop').onclick=()=>{clearInterval(slideTimer);slideAudio?.pause()};
+ if(list.length)show();bindFilmstrip()}
+function renderWeb(){const list=selected().length?selected():filteredPhotos();
+ $('#left').innerHTML=`<h3>網頁藝廊</h3>
+ <div class="row"><label>標題</label><input id="webTitle" value="我的藝廊" style="flex:1"></div>
+ <div class="small">匯出單一 HTML 檔（影像內嵌），可直接分享或上傳任何靜態空間。共 ${list.length} 張。</div>
+ <div class="row"><button id="webExport">匯出 HTML 藝廊</button></div>
+ <h3>發佈收藏集</h3><div class="list">${S.publishSets.map((s,i)=>
+  `<div data-pub="${i}">${esc(s.name)}（${esc(s.format)}）</div>`).join('')||'<div class="small">尚無</div>'}</div>
+ <div class="row"><button id="newPub">＋發佈設定組</button></div>`;
+ $('#stage').innerHTML=`<div class="grid">${list.map(p=>
+  `<div class="thumb" data-id="${p.id}"><img src="${p.thumb}"><div class="nm">${esc(p.title||p.name)}</div></div>`).join('')}</div>
+  ${filmstripHTML()}`;
+ $('#right').innerHTML='<div class="small">藝廊含標題、說明與評級顯示。</div>';
+ $('#webExport').onclick=async()=>{toast('產生藝廊…');const title=$('#webTitle').value;
+  const items=[];
+  for(const p of list.filter(x=>x.type==='photo')){const c=await renderPhoto(p,1200);
+   items.push(`<figure><img src="${c.toDataURL('image/jpeg',.88)}">
+    <figcaption>${esc(p.title||p.name)}${p.caption?' — '+esc(p.caption):''} ${'★'.repeat(p.rating)}</figcaption></figure>`)}
+  const html=`<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8">
+   <meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
+   <style>body{background:#191919;color:#e8e2d8;font-family:system-ui;margin:0;padding:24px}
+   h1{text-align:center}.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px}
+   figure{margin:0}img{width:100%;border-radius:6px}figcaption{padding:6px 2px;color:#bbb}</style></head>
+   <body><h1>${esc(title)}</h1><div class="g">${items.join('')}</div>
+   <p style="text-align:center;color:#777">photolabs</p></body></html>`;
+  download(new Blob([html],{type:'text/html'}),title+'.html');toast('藝廊已匯出')};
+ $('#newPub').onclick=async()=>{const n=prompt('發佈設定組名稱（如：IG 匯出）');if(!n)return;
+  const f=prompt('格式 jpeg/png/webp/tiff','jpeg')||'jpeg';
+  S.publishSets.push({name:n,format:f});await persistMeta();render()};
+ $$('#left [data-pub]').forEach(el=>el.onclick=()=>{
+  const s=S.publishSets[+el.dataset.pub];openExport(s.format)});
+ bindFilmstrip()}
+/* ---------- Export dialog ---------- */
+function openExport(presetFormat){const list=selected().length?selected():cur()?[cur()]:[];
+ if(!list.length)return toast('先選照片');
+ const dlg=$('#dlg');dlg.innerHTML=`<h3>匯出 ${list.length} 張</h3>
+ <div class="row"><label>格式</label><select id="exFmt">
+  ${['jpeg','png','webp','tiff'].map(f=>`<option ${presetFormat===f?'selected':''}>${f}</option>`).join('')}</select></div>
+ <div class="row"><label>品質</label><input type="range" id="exQ" min="10" max="100" value="90"><span class="val">90</span></div>
+ <div class="row"><label>長邊像素</label><input type="number" id="exSize" value="0" style="width:110px">
+  <span class="small">0 = 原始尺寸</span></div>
+ <div class="row"><label>輸出銳利化</label><select id="exSharp">
+  <option value="0">無</option><option value="0.35">螢幕</option><option value="0.6">列印</option></select></div>
+ <div class="row"><label>浮水印文字</label><input id="exWm" placeholder="© Adi" style="flex:1"></div>
+ <div class="row"><label>浮水印圖片</label><input type="file" id="exWmImg" accept="image/*"></div>
+ <label class="small"><input type="checkbox" id="exMeta" checked> 附帶設定檔 JSON（中繼資料）</label><br>
+ <label class="small"><input type="checkbox" id="exShare"> 匯出後用系統分享（Web Share）</label>
+ <div class="row" style="margin-top:14px"><button id="exGo">開始匯出</button>
+ <button onclick="document.getElementById('dlg').close()">取消</button></div>`;
+ dlg.showModal();
+ $('#exQ').oninput=e=>e.target.nextElementSibling.textContent=e.target.value;
+ $('#exGo').onclick=async()=>{const fmt=$('#exFmt').value,q=+$('#exQ').value/100,
+   size=+$('#exSize').value,sharp=+$('#exSharp').value,wm=$('#exWm').value,
+   wmFile=$('#exWmImg').files[0],withMeta=$('#exMeta').checked,share=$('#exShare').checked;
+  dlg.close();toast('匯出中…');const shareFiles=[];
+  for(const p of list.filter(x=>x.type==='photo')){
+   let c=await renderPhoto(p,size>0?size:6000);
+   if(sharp){const id=c.getContext('2d').getImageData(0,0,c.width,c.height);
+    unsharp(id.data,c.width,c.height,sharp,0);c.getContext('2d').putImageData(id,0,0)}
+   const ctx=c.getContext('2d');
+   if(wm){ctx.font=`bold ${Math.max(18,c.width*.028)}px sans-serif`;
+    ctx.fillStyle='rgba(255,255,255,.82)';ctx.shadowColor='#000';ctx.shadowBlur=6;
+    ctx.textAlign='right';ctx.fillText(wm,c.width-24,c.height-24)}
+   if(wmFile){const wb=await createImageBitmap(wmFile),ww=c.width*.18;
+    ctx.globalAlpha=.85;ctx.drawImage(wb,c.width-ww-24,c.height-ww*wb.height/wb.width-24,ww,ww*wb.height/wb.width);
+    ctx.globalAlpha=1}
+   const base=p.name.replace(/\.[^.]+$/,'');
+   let blob,ext=fmt==='jpeg'?'jpg':fmt;
+   if(fmt==='tiff')blob=encodeTIFF(c);
+   else blob=await new Promise(r=>c.toBlob(r,'image/'+fmt,q));
+   if(share&&navigator.canShare)shareFiles.push(new File([blob],base+'-photolabs.'+ext,{type:blob.type}));
+   else download(blob,base+'-photolabs.'+ext);
+   if(withMeta)download(new Blob([JSON.stringify({app:'photolabs-photo-studio',name:p.name,
+     title:p.title,caption:p.caption,creator:p.creator,copyright:p.copyright,keywords:p.keywords,
+     rating:p.rating,settings:p.settings},null,2)],{type:'application/json'}),base+'.photolabs.json');
+   await new Promise(r=>setTimeout(r,250))}
+  if(shareFiles.length&&navigator.canShare?.({files:shareFiles}))
+   try{await navigator.share({files:shareFiles})}catch(e){}
+  toast('匯出完成')}}
+/* ---------- Catalog dialog: sync package (no cloud; B2 paused per Adi) ---------- */
+function openCatalog(){const dlg=$('#dlg');dlg.innerHTML=`<h3>目錄</h3>
+ <div class="small">目錄存於此瀏覽器 IndexedDB（照片＋非破壞性設定，重載保留）。<br>
+ 同步方式：匯出/匯入目錄封裝檔，在裝置間搬移（雲端同步未啟用）。</div>
+ <div class="row"><button id="catExport">匯出目錄封裝（含照片）</button></div>
+ <div class="row"><button id="catImport">匯入目錄封裝</button>
+ <input type="file" id="catFile" accept=".json" class="hidden"></div>
+ <div class="row"><button id="catStats">目錄統計</button></div>
+ <div class="row"><button onclick="document.getElementById('dlg').close()">關閉</button></div>`;
+ dlg.showModal();
+ $('#catStats').onclick=()=>toast(`照片 ${S.photos.length} 張，收藏集 ${S.collections.length}，智慧收藏集 ${S.smart.length}，預設集 ${S.presets.length}`);
+ $('#catExport').onclick=async()=>{toast('打包目錄中…');const photos=[];
+  for(const p of S.photos){const buf=new Uint8Array(await p.blob.arrayBuffer());
+   let bin='';for(let i=0;i<buf.length;i+=32768)bin+=String.fromCharCode(...buf.subarray(i,i+32768));
+   photos.push({...p,blob:undefined,blobB64:btoa(bin),blobType:p.blob.type})}
+  download(new Blob([JSON.stringify({app:'photolabs-catalog',version:1,photos,
+   collections:S.collections,smart:S.smart,presets:S.presets,publishSets:S.publishSets})],
+   {type:'application/json'}),'photolabs目錄封裝.json');toast('目錄封裝已匯出')};
+ $('#catImport').onclick=()=>$('#catFile').click();
+ $('#catFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;
+  const j=JSON.parse(await f.text());let n=0;
+  for(const ph of j.photos||[]){if(S.photos.some(x=>x.hash===ph.hash))continue;
+   const bin=atob(ph.blobB64),buf=new Uint8Array(bin.length);
+   for(let i=0;i<bin.length;i++)buf[i]=bin.charCodeAt(i);
+   ph.blob=new Blob([buf],{type:ph.blobType});delete ph.blobB64;delete ph.blobType;
+   S.photos.push(ph);await savePhoto(ph);n++}
+  S.collections=j.collections||S.collections;S.smart=j.smart||S.smart;
+  S.presets=j.presets||S.presets;S.publishSets=j.publishSets||S.publishSets;
+  await persistMeta();dlg.close();toast(`目錄匯入 ${n} 張`);render()}}
+/* ---------- shell ---------- */
+function render(){$('#modules').innerHTML=MODULES.map(([m,n])=>
+ `<button data-mod="${m}" class="${S.module===m?'on':''}">${n}</button>`).join('');
+ $$('#modules [data-mod]').forEach(b=>b.onclick=()=>{clearInterval(slideTimer);
+  S.module=b.dataset.mod;render()});
+ ({library:renderLibrary,develop:renderDevelop,map:renderMap,book:renderBook,
+   slideshow:renderSlideshow,print:renderPrint,web:renderWeb})[S.module]()}
+$('#btnImport').onclick=()=>$('#fileInput').click();
+$('#btnImportFolder').onclick=()=>$('#folderInput').click();
+$('#fileInput').onchange=e=>importFiles([...e.target.files]);
+$('#folderInput').onchange=e=>importFiles([...e.target.files]);
+$('#btnExport').onclick=()=>openExport();
+$('#btnCatalog').onclick=openCatalog;
+addEventListener('dragover',e=>{e.preventDefault();$('#dropHint').style.display='flex'});
+addEventListener('dragleave',e=>{if(!e.relatedTarget)$('#dropHint').style.display='none'});
+addEventListener('drop',e=>{e.preventDefault();$('#dropHint').style.display='none';
+ importFiles([...e.dataTransfer.files])});
+addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;
+ const p=cur();
+ if((e.metaKey||e.ctrlKey)&&e.key==='z'){e.preventDefault();e.shiftKey?redo():undo()}
+ else if(/^[0-5]$/.test(e.key)&&p){p.rating=+e.key;savePhoto(p);render()}
+ else if(e.key==='p'&&p){p.flag=1;savePhoto(p);render()}
+ else if(e.key==='x'&&p){p.flag=-1;savePhoto(p);render()}
+ else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const list=filteredPhotos();
+  let i=list.findIndex(x=>x.id===S.current);
+  i=clamp(i+(e.key==='ArrowRight'?1:-1),0,list.length-1);
+  if(list[i]){S.current=list[i].id;S.sel=new Set([S.current]);render()}}});
+addEventListener('resize',positionOverlay);
+if('serviceWorker'in navigator&&location.protocol.startsWith('http'))
+ navigator.serviceWorker.register('sw.js').catch(()=>{});
+loadCatalog().then(render).catch(e=>{document.body.innerHTML+='<p style="padding:20px">目錄開啟失敗：'+esc(e.message)+'</p>'});

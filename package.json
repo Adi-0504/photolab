@@ -1,0 +1,1 @@
+{"description":"photolabs — original independent professional photo editor. No AI: traditional signal processing only.","name":"photolabs","private":true,"scripts":{"build":"node scripts/decode-wasm.mjs","start":"node scripts/decode-wasm.mjs && python3 -m http.server 8765","test":"node tests/unit-test.mjs"},"type":"module","version":"1.0.0"}

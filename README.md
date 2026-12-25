@@ -1,0 +1,30 @@
+# photolabs
+
+原創獨立專業修圖應用，整合 Lightroom + Lightroom Classic 的功能集概念（非 Adobe 產品，未使用 Adobe 程式碼/素材）。**完全沒有 AI**：所有遮色片、修復、降噪、HDR、全景皆為傳統演算法。
+
+## 開啟方式
+需要用本機伺服器開啟（RAW WASM Worker 與 PWA 需要 http）：
+```
+cd photolabs
+python3 -m http.server 8765
+# 瀏覽器開 http://127.0.0.1:8765/
+```
+或部署到任何靜態空間。目錄存在瀏覽器 IndexedDB，照片不會上傳任何伺服器。
+
+## 模組
+圖庫／修圖／地圖／相冊／幻燈片／列印／網頁，功能對照與限制見 `feature-checklist.md`。
+
+## 技術
+- 非破壞性編輯：設定與原圖分離，歷史/快照/虛擬副本/預設集
+- RAW：LibRaw 0.22.1 WASM（vendor/libraw，LGPL/CDDL，獨立檔案）真解碼，失敗降級內嵌預覽並標示
+- TIFF：UTIF.js（MIT）
+- EXIF、PDF 產生、TIFF 編碼、像素管線皆自寫
+- PWA：manifest + service worker，可安裝、離線
+
+## 測試
+`node tests/unit-test.mjs`（11 項管線/遮色片單元測試）；UI 與 RAW 實測紀錄見 feature-checklist.md，截圖在 tests/。
+
+## 線上版
+- Production：https://photolabs-three.vercel.app （Vercel Hobby，2026-12-25 部署）
+- 部署別名：https://photolabs-akaidady2020-7696s-projects.vercel.app
+- GitHub repo 待建立（連接器無法代建，需 Adi 建 repo 並授權後 push）

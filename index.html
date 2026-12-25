@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>photolabs — 獨立專業修圖</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="logo">photolabs <span>PHOTO EDITOR</span></div>
+  <nav id="modules"></nav>
+  <div style="flex:1"></div>
+  <button id="btnImport">匯入照片</button>
+  <button id="btnImportFolder">匯入資料夾</button>
+  <button id="btnExport">匯出</button>
+  <button id="btnCatalog">目錄</button>
+  <input type="file" id="fileInput" multiple accept="image/*,video/*,.cr2,.cr3,.nef,.arw,.dng,.raf,.orf,.rw2,.pef,.srw,.tif,.tiff" class="hidden">
+  <input type="file" id="folderInput" webkitdirectory multiple class="hidden">
+</header>
+<main>
+  <aside id="left"></aside>
+  <section class="stage" id="stage"></section>
+  <aside class="right" id="right"></aside>
+</main>
+<div id="dropHint">放開以匯入照片</div>
+<div id="toast"></div>
+<dialog id="dlg"></dialog>
+<script src="vendor/UTIF.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
