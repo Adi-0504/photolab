@@ -212,12 +212,16 @@ function hsl2rgb(h,s,l){h=((h%360)+360)%360;const c=(1-Math.abs(2*l-1))*s,x=c*(1
  else if(h<240)[r,g,b]=[0,x,c];else if(h<300)[r,g,b]=[x,0,c];else[r,g,b]=[c,0,x];
  return[(r+m)*255,(g+m)*255,(b+m)*255]}
 const HUE_CENTERS={red:0,orange:30,yellow:60,green:120,aqua:180,blue:240,purple:285,magenta:320};
+const _curveCache=new Map();
 function applySettings(data,w,h,st,localOnly,fast=false){
- const prof=PROFILES[st.profile]?.s||{};const eff=structuredClone(st);
+ const prof=PROFILES[st.profile]?.s||{};const eff=fast?{...st}:structuredClone(st);
  if(!localOnly)for(const k of['temp','tint','exposure','contrast','highlights','shadows','whites','blacks','texture','clarity','dehaze','vibrance','saturation'])
   eff[k]=(eff[k]||0)+(prof[k]||0);
  const fade=prof.fade||0;
- const lutRGB=curveLUT(eff.curve.points.rgb),lutR=curveLUT(eff.curve.points.r),lutG=curveLUT(eff.curve.points.g),lutB=curveLUT(eff.curve.points.b);
+ const _ck=JSON.stringify(eff.curve.points);let _cl=_curveCache.get(_ck);
+ if(!_cl){_cl=[curveLUT(eff.curve.points.rgb),curveLUT(eff.curve.points.r),curveLUT(eff.curve.points.g),curveLUT(eff.curve.points.b)];
+  if(_curveCache.size>24)_curveCache.clear();_curveCache.set(_ck,_cl)}
+ const[lutRGB,lutR,lutG,lutB]=_cl;
  const exp=Math.pow(2,eff.exposure),con=1+eff.contrast/100;
  const tR=1+eff.temp/100*.35,tB=1-eff.temp/100*.35,tG=1-eff.tint/100*.18;
  const cal=eff.calib;
@@ -241,15 +245,31 @@ function applySettings(data,w,h,st,localOnly,fast=false){
  const calActive=cal.redH||cal.redS||cal.greenH||cal.greenS||cal.blueH||cal.blueS;
  const calShifts=[[0,cal.redH,cal.redS],[120,cal.greenH,cal.greenS],[240,cal.blueH,cal.blueS]];
  const needHSL=calActive||hslActive.length||eff.vibrance||eff.saturation;
+ // Pure per-channel LUT path: exposure/temp/tint/contrast/curve only.
+ // This is the common slider-drag case and runs as a table lookup.
+ if(!needHSL&&!zoneDefs.length&&!cal.shadowTint&&!eff.highlights&&!eff.shadows&&
+    !eff.whites&&!eff.blacks&&!eff.dehaze&&!eff.softProof){
+  const mk=(t,fin)=>{const L=new Uint8ClampedArray(256);
+   for(let i=0;i<256;i++){let v=i*t*exp;v=(v-128)*con+128;if(fade)v=v*.86+34;
+    L[i]=fin[v<0?0:v>255?255:Math.round(v)]}return L};
+  const LR=mk(tR,finalR),LG=mk(tG,finalG),LB=mk(tB,finalB);
+  for(let i=0;i<data.length;i+=4){data[i]=LR[data[i]];data[i+1]=LG[data[i+1]];data[i+2]=LB[data[i+2]]}
+  const sa=eff.clarity/100*.8+eff.texture/100*.5+eff.detail.sharpen/100*.9;
+  if(sa!==0&&!fast)unsharp(data,w,h,sa,eff.detail.masking/100);
+  if((eff.detail.nrLum>0||eff.detail.nrColor>0)&&!fast)denoise(data,w,h,eff.detail.nrLum/100,eff.detail.nrColor/100);
+  return}
  for(let i=0;i<data.length;i+=4){let r=data[i],g=data[i+1],b=data[i+2];
   r*=tR*exp;g*=tG*exp;b*=tB*exp;
   let lum=.2126*r+.7152*g+.0722*b;
-  const tone=toneLUT[clamp(Math.round(lum/255*1023),0,1023)];
+  let _ti=Math.round(lum*4.0118);_ti=_ti<0?0:_ti>1023?1023:_ti;const tone=toneLUT[_ti];
   r*=tone;g*=tone;b*=tone;
   r=(r-128)*con+128;g=(g-128)*con+128;b=(b-128)*con+128;
   if(fade){r=r*.86+34;g=g*.86+30;b=b*.86+24}
   if(needHSL){
-   let[hue,sat,li]=rgb2hsl(clamp(r,0,255),clamp(g,0,255),clamp(b,0,255));
+   const _r=clamp(r,0,255)/255,_g=clamp(g,0,255)/255,_b=clamp(b,0,255)/255;
+   const _mx=Math.max(_r,_g,_b),_mn=Math.min(_r,_g,_b),_d=_mx-_mn;
+   let li=(_mx+_mn)/2,sat=_d===0?0:_d/(1-Math.abs(2*li-1)),hue=0;
+   if(_d){if(_mx===_r)hue=((_g-_b)/_d)%6;else if(_mx===_g)hue=(_b-_r)/_d+2;else hue=(_r-_g)/_d+4;hue*=60;if(hue<0)hue+=360}
    if(sat>.02&&calActive)for(const[c,hh,ss]of calShifts){
     let d=Math.abs(hue-c);d=Math.min(d,360-d);const wgt=Math.max(0,1-d/90);
     hue+=hh*.3*wgt;sat=clamp(sat*(1+ss/100*wgt),0,1)}
@@ -258,7 +278,10 @@ function applySettings(data,w,h,st,localOnly,fast=false){
     hue+=m.h*.5*wgt;sat=clamp(sat*(1+m.s/100*wgt),0,1);li=clamp(li+m.l/100*.25*wgt,0,1)}
    const vib=1+(eff.vibrance/100)*(1-sat),satF=(1+eff.saturation/100)*vib;
    sat=clamp(sat*satF,0,1);
-   [r,g,b]=hsl2rgb(hue,sat,li)}
+   hue=((hue%360)+360)%360;const _c=(1-Math.abs(2*li-1))*sat,_x=_c*(1-Math.abs((hue/60)%2-1)),_m=li-_c/2;
+   if(hue<60){r=_c;g=_x;b=0}else if(hue<120){r=_x;g=_c;b=0}else if(hue<180){r=0;g=_c;b=_x}
+   else if(hue<240){r=0;g=_x;b=_c}else if(hue<300){r=_x;g=0;b=_c}else{r=_c;g=0;b=_x}
+   r=(r+_m)*255;g=(g+_m)*255;b=(b+_m)*255}
   // color grading (precomputed zone colors)
   if(zoneDefs.length||cal.shadowTint){
    const ln2=clamp((.2126*r+.7152*g+.0722*b)/255,0,1);
@@ -268,9 +291,9 @@ function applySettings(data,w,h,st,localOnly,fast=false){
     r=lerp(r,rgb[0],a*(r/255+.3));g=lerp(g,rgb[1],a*(g/255+.3));b=lerp(b,rgb[2],a*(b/255+.3));
     const lf=1+lScale*wgt;r*=lf;g*=lf;b*=lf}
    if(cal.shadowTint){const a=(1-ln2)*(1-ln2)*cal.shadowTint/100*.25;r+=a*60;b-=a*60}}
-  data[i]=finalR[clamp(Math.round(r),0,255)];
-  data[i+1]=finalG[clamp(Math.round(g),0,255)];
-  data[i+2]=finalB[clamp(Math.round(b),0,255)]}
+  data[i]=finalR[r<0?0:r>255?255:Math.round(r)];
+  data[i+1]=finalG[g<0?0:g>255?255:Math.round(g)];
+  data[i+2]=finalB[b<0?0:b>255?255:Math.round(b)]}
  // clarity/texture: unsharp on luminance (traditional)
  const sharpAmt=eff.clarity/100*.8+eff.texture/100*.5+eff.detail.sharpen/100*.9;
  if(sharpAmt!==0&&!fast)unsharp(data,w,h,sharpAmt,eff.detail.masking/100);
@@ -288,15 +311,18 @@ function applySettings(data,w,h,st,localOnly,fast=false){
    sat=clamp(sat*(1-gam*.45),0,1);li=clamp(li*(1-pw*.12)+pw*.05,0,1);
    const[r,g,b]=hsl2rgb(hue,sat,li);data[i]=r;data[i+1]=g;data[i+2]=b}}
 }
-function blurCopy(data,w,h,radius){const src=new Uint8ClampedArray(data),tmp=new Uint8ClampedArray(data.length);
- const r=Math.max(1,Math.round(radius));
- for(let y=0;y<h;y++)for(let x=0;x<w;x++){let sr=0,sg=0,sb=0,n=0;
-  for(let k=-r;k<=r;k++){const xx=clamp(x+k,0,w-1),i=(y*w+xx)*4;sr+=src[i];sg+=src[i+1];sb+=src[i+2];n++}
-  const o=(y*w+x)*4;tmp[o]=sr/n;tmp[o+1]=sg/n;tmp[o+2]=sb/n;tmp[o+3]=255}
- const out=new Uint8ClampedArray(data.length);
- for(let y=0;y<h;y++)for(let x=0;x<w;x++){let sr=0,sg=0,sb=0,n=0;
-  for(let k=-r;k<=r;k++){const yy=clamp(y+k,0,h-1),i=(yy*w+x)*4;sr+=tmp[i];sg+=tmp[i+1];sb+=tmp[i+2];n++}
-  const o=(y*w+x)*4;out[o]=sr/n;out[o+1]=sg/n;out[o+2]=sb/n;out[o+3]=255}
+function blurCopy(data,w,h,radius){const r=Math.max(1,Math.round(radius));
+ const tmp=new Uint8ClampedArray(data.length),out=new Uint8ClampedArray(data.length),win=2*r+1;
+ for(let y=0;y<h;y++){const row=y*w;let sr=0,sg=0,sb=0;
+  for(let k=-r;k<=r;k++){const i=(row+Math.min(w-1,Math.max(0,k)))*4;sr+=data[i];sg+=data[i+1];sb+=data[i+2]}
+  for(let x=0;x<w;x++){const o=(row+x)*4;tmp[o]=sr/win;tmp[o+1]=sg/win;tmp[o+2]=sb/win;tmp[o+3]=255;
+   const ia=(row+Math.max(0,x-r))*4,ib=(row+Math.min(w-1,x+r+1))*4;
+   sr+=data[ib]-data[ia];sg+=data[ib+1]-data[ia+1];sb+=data[ib+2]-data[ia+2]}}
+ for(let x=0;x<w;x++){let sr=0,sg=0,sb=0;
+  for(let k=-r;k<=r;k++){const i=(Math.min(h-1,Math.max(0,k))*w+x)*4;sr+=tmp[i];sg+=tmp[i+1];sb+=tmp[i+2]}
+  for(let y=0;y<h;y++){const o=(y*w+x)*4;out[o]=sr/win;out[o+1]=sg/win;out[o+2]=sb/win;out[o+3]=255;
+   const ia=(Math.max(0,y-r)*w+x)*4,ib=(Math.min(h-1,y+r+1)*w+x)*4;
+   sr+=tmp[ib]-tmp[ia];sg+=tmp[ib+1]-tmp[ia+1];sb+=tmp[ib+2]-tmp[ia+2]}}
  return out}
 function unsharp(data,w,h,amt,masking){const blur=blurCopy(data,w,h,2);
  for(let i=0;i<data.length;i+=4)for(let c=0;c<3;c++){const diff=data[i+c]-blur[i+c];
@@ -363,6 +389,25 @@ function maskAlpha(mask,w,h,baseData){const a=new Float32Array(w*h);
   combine(arr,comp.mode||'add')}
  if(mask.invert)for(let i=0;i<a.length;i++)a[i]=1-a[i];
  return a}
+let _dragBase=null;
+async function renderDragFast(p,maxDim){
+ const st=p.settings;
+ if(st.masks.some(m=>m.components.length)||st.spots.length||st.redeyes.length||
+    st.lens.distortion||st.lens.caR||st.lens.caB)return null;
+ const key=p.id+'|'+maxDim+'|'+JSON.stringify([st.crop,st.transform,st.lens.vignette]);
+ if(!_dragBase||_dragBase.key!==key){
+  const bmp=await getBitmap(p,false),cr=st.crop;
+  let w=Math.round(bmp.width*cr.w),h=Math.round(bmp.height*cr.h);
+  const sc=Math.min(1,maxDim/Math.max(w,h));w=Math.max(1,Math.round(w*sc));h=Math.max(1,Math.round(h*sc));
+  const c=document.createElement('canvas');c.width=w;c.height=h;
+  const ctx=c.getContext('2d',{willReadFrequently:true});
+  ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);drawTransformed(ctx,bmp,w,h,st);
+  if(canvasSampleMax(c)<=2){ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);ctx.drawImage(bmp,0,0,w,h)}
+  const base=new Uint8ClampedArray(ctx.getImageData(0,0,w,h).data);
+  _dragBase={key,w,h,base,canvas:c,ctx,out:ctx.createImageData(w,h)}}
+ const d=_dragBase;d.out.data.set(d.base);
+ applySettings(d.out.data,d.w,d.h,st,false,true);
+ d.ctx.putImageData(d.out,0,0);return d.canvas}
 async function renderPhoto(p,maxDim=1600,settingsOverride=null,before=false,fast=false){
  const bmp=await getBitmap(p,maxDim>2048),st=settingsOverride||p.settings;
  const cr=before?defaultSettings().crop:st.crop;
@@ -469,7 +514,7 @@ function download(blob,name){const a=document.createElement('a');a.href=URL.crea
  a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
 
 /* ---------- UI helpers ---------- */
-const MODULES=[['library','圖庫','library'],['develop','修圖','sliders-horizontal'],['map','地圖','map'],['book','相冊','book-open'],['slideshow','幻燈片','monitor-play'],['print','列印','printer'],['web','網頁','globe']];
+const MODULES=[['library','圖庫','library'],['develop','修圖','sliders-horizontal'],['print','列印','printer'],['web','網頁','globe']];
 function slider(label,get,set,min,max,step=1,fmt=v=>Math.round(v)){const id='s'+uid();
  return`<div class="row"><label>${label}</label><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${get()}">
  <span class="val" id="${id}v">${fmt(get())}</span></div>
@@ -483,24 +528,64 @@ function flushSave(){clearTimeout(saveTimer);if(pendingSave){savePhoto(pendingSa
 addEventListener('visibilitychange',()=>{if(document.hidden)flushSave()});
 addEventListener('pointerup',()=>{if(S.dragging){S.dragging=false;flushSave();const p=cur();if(p)savePhoto(p);scheduleRender()}});
 addEventListener('pointercancel',()=>{if(S.dragging){S.dragging=false;flushSave();scheduleRender()}});
-function bindSliders(root){root.querySelectorAll('input[type=range][data-bind]').forEach(inp=>{
- const val=inp.parentElement.querySelector('.val');
- inp.addEventListener('pointerdown',()=>{S.dragging=true});
- inp.addEventListener('pointerup',()=>{S.dragging=false});
- inp.addEventListener('pointercancel',()=>{S.dragging=false});
- inp.onchange=()=>{S.dragging=false;flushSave();savePhoto(cur());renderDevelopCanvas()};
- inp.oninput=()=>{pushHistoryThrottled(inp.dataset.label||inp.dataset.bind);
-  const v=parseFloat(inp.value);const path=inp.dataset.bind.split('.');
-  let o=cur().settings;for(let i=0;i<path.length-1;i++)o=o[path[i]];o[path[path.length-1]]=v;
-  if(val)val.value=inp.dataset.fmt==='f2'?v.toFixed(2):Math.round(v);
-  scheduleRender();savePhotoDebounced(cur())};
+/* Custom slider: thumb follows the finger 1:1 via transform, decoupled
+   from photo rendering (rAF, latest value only, stale frames dropped).
+   Native input[type=range] on iOS Safari lags behind the touch when the
+   main thread is busy rendering, so we drive it with pointer events. */
+function csliderHTML(attrs,value){
+ return `<div class="cslider" tabindex="0" role="slider" ${attrs} data-value="${value}" aria-valuenow="${value}">
+  <div class="ctrack"><div class="cfill"></div></div><div class="cthumb"></div></div>`}
+function makeSlider(el,onValue,onCommit){
+ const min=+el.dataset.min,max=+el.dataset.max,step=+el.dataset.step||1;
+ const thumb=el.querySelector('.cthumb'),fill=el.querySelector('.cfill');
+ let value=clamp(parseFloat(el.dataset.value)||0,min,max),width=0,dragging=false;
+ const layout=()=>{if(!width)width=el.clientWidth;if(!width)return;
+  const frac=(value-min)/(max-min);
+  thumb.style.transform=`translate3d(${frac*width}px,-50%,0)`;
+  fill.style.transform=`scaleX(${frac})`};
+ const set=(v,fire=true)=>{v=clamp(Math.round(v/step)*step,min,max);
+  value=Math.round(v*10000)/10000;el.dataset.value=value;el.setAttribute('aria-valuenow',value);
+  layout();if(fire)onValue(value)};
+ el._setSlider=v=>set(v,false);el._getSlider=()=>value;
+ el._startDrag=e=>{dragging=true;S.dragging=true;el.classList.add('drag');set(fromEvent(e))};
+ requestAnimationFrame(()=>{width=el.clientWidth;layout()});
+ const fromEvent=e=>{const r=el.getBoundingClientRect();width=r.width;
+  return min+clamp((e.clientX-r.left)/Math.max(1,r.width),0,1)*(max-min)};
+ el.addEventListener('pointerdown',e=>{e.preventDefault();dragging=true;S.dragging=true;
+  try{el.setPointerCapture(e.pointerId)}catch(_){}
+  el.classList.add('drag');set(fromEvent(e))},{passive:false});
+ el.addEventListener('pointermove',e=>{if(!dragging)return;e.preventDefault();
+  const evs=e.getCoalescedEvents?e.getCoalescedEvents():[e];
+  set(fromEvent(evs[evs.length-1]||e))},{passive:false});
+ const end=e=>{if(!dragging)return;dragging=false;S.dragging=false;el.classList.remove('drag');
+  if(onCommit)onCommit(value)};
+ el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);
+ el.addEventListener('keydown',e=>{const big=step*10;let v=null;
+  if(e.key==='ArrowRight'||e.key==='ArrowUp')v=value+step;
+  else if(e.key==='ArrowLeft'||e.key==='ArrowDown')v=value-step;
+  else if(e.key==='PageUp')v=value+big;else if(e.key==='PageDown')v=value-big;
+  else if(e.key==='Home')v=min;else if(e.key==='End')v=max;
+  if(v!==null){e.preventDefault();S.dragging=true;set(v);S.dragging=false;if(onCommit)onCommit(value)}});
+ return el}
+function bindSliders(root){root.querySelectorAll('.cslider[data-bind]').forEach(el=>{
+ const row=el.closest('.row');
+ if(row)row.addEventListener('pointerdown',e=>{
+  if(e.target.closest('.cslider')||e.target.closest('.val'))return;
+  e.preventDefault();el._startDrag(e)},{passive:false});
+ const val=el.parentElement.querySelector('.val'),path=el.dataset.bind.split('.');
+ makeSlider(el,v=>{pushHistoryThrottled(el.dataset.label||el.dataset.bind);
+   let o=cur().settings;for(let i=0;i<path.length-1;i++)o=o[path[i]];o[path[path.length-1]]=v;
+   if(val)val.value=el.dataset.fmt==='f2'?v.toFixed(2):Math.round(v);
+   scheduleRender();savePhotoDebounced(cur())},
+  ()=>{flushSave();savePhoto(cur());renderDevelopCanvas()});
  if(val&&val.tagName==='INPUT')val.onchange=()=>{let v=parseFloat(val.value);
-  if(isNaN(v))v=parseFloat(inp.value);
-  inp.value=clamp(v,+inp.min,+inp.max);inp.dispatchEvent(new Event('input'))}})}
+  if(isNaN(v))v=el._getSlider();
+  v=clamp(v,+el.dataset.min,+el.dataset.max);el._setSlider(v);
+  let o=cur().settings;for(let i=0;i<path.length-1;i++)o=o[path[i]];o[path[path.length-1]]=v;
+  scheduleRender();savePhotoDebounced(cur())}})}
 function S_(label,path,min,max,step=1,fmt=''){let o=cur().settings;const parts=path.split('.');
  for(let i=0;i<parts.length-1;i++)o=o[parts[i]];const v=o[parts[parts.length-1]];
- return`<div class="row"><label>${label}</label><input type="range" data-bind="${path}" data-label="${label}" data-fmt="${fmt}"
-  min="${min}" max="${max}" step="${step}" value="${v}"><input class="val" type="number" step="${step}"
+ return`<div class="row"><label>${label}</label>${csliderHTML(`data-bind="${path}" data-label="${label}" data-fmt="${fmt}" data-min="${min}" data-max="${max}" data-step="${step}" aria-label="${label}"`,v)}<input class="val" type="number" step="${step}"
   value="${fmt==='f2'?v.toFixed(2):Math.round(v)}" aria-label="${label}數值"></div>`}
 let histTimer=null;
 function historyEntry(photos){const p=cur();const batch={};
@@ -549,7 +634,7 @@ function scheduleRender(){if(renderInFlight){renderPending=true;return}
 let devSeq=0;
 function previewMaxDim(){const stage=$('#stage');
  const dispW=stage?stage.clientWidth:900;
- return S.dragging?clamp(Math.round(dispW*1.3),520,980):1500}
+ return S.dragging?clamp(Math.round(dispW*1.35),400,512):1280}
 // The visible canvas is never resized/cleared while dragging: it keeps a
 // fixed backing size fitted to the stage, and each completed offscreen
 // proxy frame is drawn into it scaled. Resizing a canvas clears it, and
@@ -557,6 +642,8 @@ function previewMaxDim(){const stage=$('#stage');
 // photo mid-drag. The last good frame also stays up if a render fails.
 function fitViewCanvas(cv,c){
  const wrap=$('#canvasWrap');if(!wrap)return;
+ const fk=wrap.clientWidth+'x'+wrap.clientHeight+'|'+c.width+'x'+c.height;
+ if(cv._fitKey===fk&&cv.dataset.painted)return;cv._fitKey=fk;
  const availW=Math.max(50,wrap.clientWidth-16),availH=Math.max(50,wrap.clientHeight-16);
  const aspect=c.width/c.height;
  let cssW=availW,cssH=cssW/aspect;
@@ -591,16 +678,16 @@ async function renderDevelopCanvas(before=false){const p=cur();const cv=$('#view
  try{
   const fast=!!S.dragging&&!before;
   let c;
-  try{c=await renderPhoto(p,before?1500:previewMaxDim(),null,before,fast)}
-  catch(e){bmpCache.delete(p.id); // iOS may purge decoded bitmaps; re-decode once
+  try{c=fast?await renderDragFast(p,previewMaxDim()):null;
+   if(!c)c=await renderPhoto(p,before?1500:previewMaxDim(),null,before,fast)}
+  catch(e){bmpCache.delete(p.id);_dragBase=null; // iOS may purge decoded bitmaps; re-decode once
    c=await renderPhoto(p,before?1500:previewMaxDim(),null,before,fast)}
   if(seq!==devSeq||cur()!==p)return;
   lastCanvas=c;lastCanvasPhoto=p.id;
   const live=$('#view');if(!live)return;
   paintFrame(live,c);live.dataset.painted='1';
   if(p._fallbackNote&&!p._fallbackShown){p._fallbackShown=true;toast(p._fallbackNote)}
-  const hist=$('#hist');if(hist)drawHistogram(hist,c,!fast);
-  positionOverlay();
+  if(!fast){const hist=$('#hist');if(hist)drawHistogram(hist,c,true);positionOverlay()}
  }catch(e){
   // keep last good frame on screen; never blank the photo on error
   const live=$('#view');
@@ -665,8 +752,8 @@ function renderLibrary(){$('#panelTools').innerHTML=`
  <div class="row"><label>關鍵字</label><input id="impKw" value="${esc(S.importOpts.keywords)}" style="flex:1"></div>
  <div class="row"><label>匯入預設集</label><select id="impPreset"><option value="">無</option>
   ${BUILTIN_PRESETS.concat(S.presets).map(p=>`<option ${S.importOpts.preset===p.name?'selected':''}>${esc(p.name)}</option>`).join('')}</select></div>
- <label class="small"><input type="checkbox" id="impDup" ${S.importOpts.skipDup?'checked':''}> 略過重複（SHA-256 雜湊）</label>
- <div class="small">匯入方式：加入目錄（瀏覽器無法移動你的原檔；原檔不被修改，目錄存於此瀏覽器 IndexedDB）</div>`;
+ <label class="small"><input type="checkbox" id="impDup" ${S.importOpts.skipDup?'checked':''}> 略過重複</label>
+`;
  const list=filteredPhotos();const p=cur();
  let center='';
  if(S.view==='grid'||!p)center=`<div class="grid">${list.map(ph=>`
@@ -761,7 +848,6 @@ function metadataHTML(p){const e=p.exif||{};
  <div class="row"><label>作者</label><input id="mCreator" value="${esc(p.creator)}" style="flex:1"></div>
  <div class="row"><label>版權</label><input id="mCopyright" value="${esc(p.copyright)}" style="flex:1"></div>
  <div class="row"><label>關鍵字</label><input id="mKw" value="${esc(p.keywords.join(', '))}" style="flex:1" placeholder="風景/山, 旅行"></div>
- <div class="small">關鍵字階層用 / 分隔，如「風景/山」。</div>
  ${p.type==='video'?`<h3>影片</h3><video id="vidPlayer" controls style="width:100%" src=""></video>
   <div class="row"><label>修剪起點(秒)</label><input id="trimS" type="number" step="0.1" value="${p.trim.start}"></div>
   <div class="row"><label>修剪終點(秒)</label><input id="trimE" type="number" step="0.1" value="${p.trim.end}"></div>
@@ -772,7 +858,6 @@ function metadataHTML(p){const e=p.exif||{};
  相機 ${esc(e.make||'')} ${esc(e.model||'—')}<br>
  曝光 ${fmtT(e.exposureTime)} · f/${e.fNumber?e.fNumber.toFixed(1):'—'} · ISO ${e.iso||'—'} · 焦距 ${e.focalLength?Math.round(e.focalLength)+'mm':'—'}<br>
  拍攝 ${esc(e.dateOriginal||e.datetime||p.taken||'—')}<br>
- GPS ${p.lat!=null?p.lat.toFixed(5)+', '+p.lon.toFixed(5):'無'}<br>
  資料夾 ${esc(p.folder)}<br>雜湊 ${p.hash.slice(0,16)}…</div>
  <div class="row"><button id="sidecarBtn">${il('file-json','匯出設定檔（photolabs JSON）')}</button>
  <button id="sidecarIn">${il('upload','匯入設定檔')}</button>
@@ -910,7 +995,7 @@ function renderDevelop(){const p=cur();
  <h3>色調曲線</h3>
  <div class="row">${['rgb','r','g','b'].map(c=>`<button data-curvech="${c}" class="${st.curve.channel===c?'on':''}">${{rgb:'RGB',r:'紅',g:'綠',b:'藍'}[c]}</button>`).join('')}
  <button id="curveReset">${il('rotate-ccw','重設曲線')}</button></div>
- <canvas id="curve"></canvas><div class="small">點按新增控制點，拖曳移動，雙擊刪除。</div>
+ <canvas id="curve"></canvas>
  ${S_('參數亮部','curve.param.highlights',-100,100)}${S_('參數亮調','curve.param.lights',-100,100)}
  ${S_('參數暗調','curve.param.darks',-100,100)}${S_('參數陰影','curve.param.shadows',-100,100)}
  <h3>HSL / 彩色混合器</h3>
@@ -925,7 +1010,6 @@ function renderDevelop(){const p=cur();
  ${S_('銳利化','detail.sharpen',0,150)}${S_('半徑','detail.radius',.5,3,.1,'f2')}
  ${S_('細節','detail.detail',0,100)}${S_('遮罩','detail.masking',0,100)}
  ${S_('明度雜訊抑制','detail.nrLum',0,100)}${S_('色彩雜訊抑制','detail.nrColor',0,100)}
- <div class="small">傳統訊號處理（反銳化遮罩／雙邊近似模糊），無 AI。</div>
  <h3>鏡頭校正</h3>
  ${S_('扭曲','lens.distortion',-100,100)}${S_('暗角','lens.vignette',-100,100)}
  ${S_('色差 紅','lens.caR',-100,100)}${S_('色差 藍','lens.caB',-100,100)}
@@ -948,22 +1032,20 @@ function renderDevelop(){const p=cur();
   <button id="flipH">${il('flip-horizontal-2','水平翻轉')}</button><button id="flipV">${il('flip-vertical-2','垂直翻轉')}</button></div>
  ${S_('拉直角度','crop.angle',-45,45,.1,'f2')}
  <div class="row"><button id="cropReset">${il('rotate-ccw','重設裁切')}</button></div>
- <div class="small">裁切工具：在畫面上拖曳框選範圍。</div>
  <h3>遮色片（傳統工具）</h3>
  <div id="maskList">${st.masks.map((m,i)=>`<div class="maskItem">
    <div class="row"><b>遮色片 ${i+1}</b><span class="small">${m.components.map(c=>c.type).join('+')}</span>
    <button data-masksel="${i}" class="${S.activeMask===i?'on':''}">${il('pencil','編輯')}</button>
    <button data-maskinv="${i}">${icon('contrast')}<span>${m.invert?'已反轉':'反轉'}</span></button>
    <button data-maskdel="${i}">${il('trash-2','刪除')}</button></div>
-   ${S.activeMask===i?maskAdjHTML(m,i):''}</div>`).join('')||'<div class="small">尚無。用上方工具在畫面建立。</div>'}</div>
+   ${S.activeMask===i?maskAdjHTML(m,i):''}</div>`).join('')||'<div class="small">尚無</div>'}</div>
  <div class="row"><button id="lumMask">${il('plus','明度範圍遮色片')}</button><button id="colMask">${il('plus','色彩範圍遮色片')}</button></div>
  <div class="row"><label>組合模式</label><select id="maskMode">
   <option value="add">加入</option><option value="subtract">減去</option><option value="intersect">交集</option></select></div>
- <div class="small">新筆刷/漸層/範圍會以此模式加入目前編輯的遮色片；未選遮色片時建立新的。</div>
  <h3>修復點</h3><div class="small">${st.spots.length} 個修復/仿製點，${st.redeyes.length} 個紅眼修正
  <button id="clearSpots">${il('trash-2','清除全部')}</button></div>
  <h3>軟打樣</h3>${S_('紙白模擬','proofPaper',0,100)}${S_('色域壓縮','proofGamut',0,100)}
- <div class="small">近似模擬（非 ICC 色彩管理），僅供預覽參考。</div>`;
+`;
  bindSliders($('#panelAdjust'));
  $$('#panelTools [data-profile]').forEach(el=>el.onclick=()=>{pushHistory('設定檔');
   p.settings.profile=el.dataset.profile;savePhoto(p);render()});
@@ -1022,19 +1104,23 @@ function renderDevelop(){const p=cur();
  renderDevelopCanvas()}
 function maskAdjHTML(m,i){const a=m.adj;
  const row=(label,key,min,max,step=1)=>`<div class="row"><label>${label}</label>
-  <input type="range" data-maskadj="${key}" min="${min}" max="${max}" step="${step}" value="${a[key]||0}">
+  ${csliderHTML(`data-maskadj="${key}" data-min="${min}" data-max="${max}" data-step="${step}" aria-label="${label}"`,a[key]||0)}
   <span class="val">${a[key]||0}</span></div>`;
  return row('曝光','exposure',-3,3,.05)+row('對比','contrast',-100,100)+row('亮部','highlights',-100,100)
   +row('陰影','shadows',-100,100)+row('色溫','temp',-100,100)+row('色調','tint',-100,100)
   +row('飽和度','saturation',-100,100)+row('清晰度','clarity',-100,100)+row('去朦朧','dehaze',-100,100)}
 function bindMaskAdj(){const p=cur();if(S.activeMask===null)return;
  const m=p.settings.masks[S.activeMask];if(!m)return;
- $$('[data-maskadj]').forEach(inp=>{inp.oninput=()=>{pushHistoryThrottled('遮色片調整');
-  m.adj[inp.dataset.maskadj]=parseFloat(inp.value);
-  inp.parentElement.querySelector('.val').textContent=inp.value;
-  scheduleRender();savePhotoDebounced(p)};
-  inp.addEventListener('pointerdown',()=>{S.dragging=true});
-  inp.addEventListener('change',()=>{S.dragging=false;flushSave();savePhoto(p);renderDevelopCanvas()})})}
+ $$('[data-maskadj]').forEach(el=>{
+  const row=el.closest('.row');
+  if(row)row.addEventListener('pointerdown',e=>{
+   if(e.target.closest('.cslider')||e.target.closest('.val'))return;
+   e.preventDefault();el._startDrag(e)},{passive:false});
+  makeSlider(el,v=>{pushHistoryThrottled('遮色片調整');
+   m.adj[el.dataset.maskadj]=v;
+   el.parentElement.querySelector('.val').textContent=Math.round(v*100)/100;
+   scheduleRender();savePhotoDebounced(p)},
+  ()=>{flushSave();savePhoto(p);renderDevelopCanvas()})})}
 function addMaskComponent(comp){const p=cur();pushHistory('遮色片');
  if(S.activeMask===null||!p.settings.masks[S.activeMask]){
   p.settings.masks.push({components:[comp],invert:false,
@@ -1115,94 +1201,19 @@ function bindOverlay(){const ov=$('#overlay');if(!ov)return;const p=cur();
   syncZoomLabel();renderDevelopCanvas()}}
 
 /* ---------- Map (offline coordinate map; no external tiles) ---------- */
-function renderMap(){const withGPS=S.photos.filter(p=>p.lat!=null);
- $('#panelTools').innerHTML=`<h3>地圖</h3><div class="small">有 GPS 的照片 ${withGPS.length} 張。<br>
- 離線座標地圖（經緯度格線＋照片圖釘），不載入外部圖磚。<br>點地圖可把位置指派給目前照片。</div>
- <div class="list">${withGPS.map(p=>`<div data-gps="${p.id}" class="${p.id===S.current?'on':''}">
-  ${esc(p.name)}<br><span class="small">${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}</span></div>`).join('')}</div>`;
- $('#stage').innerHTML=`<div class="toolbar"><span>經緯度地圖</span>
-  <button id="osmBtn">${il('external-link','在 OpenStreetMap 開啟目前照片位置')}</button></div>
-  <canvas id="mapCanvas"></canvas>`;
- $('#panelAdjust').innerHTML=cur()?metadataHTML(cur()):'';
- const cv=$('#mapCanvas');cv.width=cv.clientWidth*2||1200;cv.height=(cv.clientHeight||500)*2;
- const ctx=cv.getContext('2d'),w=cv.width,h=cv.height;
- const px=lon=>(lon+180)/360*w,py=lat=>(90-lat)/180*h;
- ctx.fillStyle='#10161c';ctx.fillRect(0,0,w,h);ctx.strokeStyle='#2a3644';ctx.fillStyle='#7d8ea3';
- ctx.font='22px sans-serif';
- for(let lon=-180;lon<=180;lon+=30){ctx.beginPath();ctx.moveTo(px(lon),0);ctx.lineTo(px(lon),h);ctx.stroke();
-  ctx.fillText(lon+'°',px(lon)+6,28)}
- for(let lat=-60;lat<=60;lat+=30){ctx.beginPath();ctx.moveTo(0,py(lat));ctx.lineTo(w,py(lat));ctx.stroke();
-  ctx.fillText(lat+'°',8,py(lat)-6)}
- // rough Taiwan highlight box
- ctx.strokeStyle='#7fa8c9';ctx.lineWidth=3;
- ctx.strokeRect(px(119.3),py(25.4),px(122.1)-px(119.3),py(21.8)-py(25.4));
- ctx.fillStyle='#7fa8c9';ctx.fillText('台灣',px(119.3),py(25.4)-8);
- for(const p of withGPS){ctx.beginPath();ctx.arc(px(p.lon),py(p.lat),p.id===S.current?16:11,0,7);
-  ctx.fillStyle=p.id===S.current?'#f0f0f0':'#5b9be8';ctx.fill();
-  ctx.fillStyle='#fff';ctx.fillText(p.name.slice(0,14),px(p.lon)+18,py(p.lat)+6)}
- cv.onclick=async e=>{const r=cv.getBoundingClientRect(),p=cur();if(!p)return;
-  p.lon=(e.clientX-r.left)/r.width*360-180;p.lat=90-(e.clientY-r.top)/r.height*180;
-  await savePhoto(p);toast(`已指派位置 ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`);render()};
- $$('#panelTools [data-gps]').forEach(el=>el.onclick=()=>{S.current=el.dataset.gps;
-  S.sel=new Set([S.current]);render()});
- $('#osmBtn').onclick=()=>{const p=cur();
-  if(p?.lat==null)return toast('目前照片沒有 GPS');
-  window.open(`https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lon}#map=13/${p.lat}/${p.lon}`,'_blank')};
- bindFilmstrip();bindMetadata()}
-/* ---------- Book / Print / Slideshow / Web ---------- */
-let bookOpts={perPage:2,size:'A4',title:'我的相冊'},printOpts={cols:4,rows:5,size:'A4',caption:true};
-async function pageImages(list,maxDim=1000){const out=[];
- for(const p of list.filter(x=>x.type==='photo'))out.push({p,canvas:await renderPhoto(p,maxDim)});
- return out}
-function renderBook(){const list=selected().length?selected():filteredPhotos();
- $('#panelTools').innerHTML=`<h3>相冊</h3>
- <div class="row"><label>書名</label><input id="bookTitle" value="${esc(bookOpts.title)}" style="flex:1"></div>
- <div class="row"><label>每頁張數</label><select id="bookPer">${[1,2,4,6].map(n=>
-  `<option ${bookOpts.perPage===n?'selected':''}>${n}</option>`).join('')}</select></div>
- <div class="row"><label>尺寸</label><select id="bookSize">${['A4','A5','方形'].map(n=>
-  `<option ${bookOpts.size===n?'selected':''}>${n}</option>`).join('')}</select></div>
- <div class="small">使用已選照片（未選則用目前篩選結果），共 ${list.length} 張。</div>
- <div class="row"><button id="bookPdf">${il('file-down','匯出相冊 PDF')}</button></div>`;
- const pages=[];for(let i=0;i<list.length;i+=bookOpts.perPage)pages.push(list.slice(i,i+bookOpts.perPage));
- $('#stage').innerHTML=`<div style="overflow:auto;flex:1">
-  <div class="page" style="width:min(640px,92%)"><h1 style="text-align:center">${esc(bookOpts.title)}</h1>
-  <p style="text-align:center">photolabs</p></div>
-  ${pages.map(pg=>`<div class="page" style="width:min(640px,92%)"><div class="ph"
-   style="grid-template-columns:repeat(${bookOpts.perPage===1?1:2},1fr)">
-   ${pg.map(p=>`<figure style="margin:0"><img src="${p.thumb}">
-    <figcaption class="small" style="color:#555">${esc(p.title||p.name)}</figcaption></figure>`).join('')}
-   </div></div>`).join('')}</div>`;
- $('#panelAdjust').innerHTML='<div class="small">版面即時預覽；PDF 內嵌修圖後影像。</div>';
- $('#bookTitle').onchange=e=>{bookOpts.title=e.target.value;render()};
- $('#bookPer').onchange=e=>{bookOpts.perPage=+e.target.value;render()};
- $('#bookSize').onchange=e=>{bookOpts.size=e.target.value;render()};
- $('#bookPdf').onclick=async()=>{toast('產生相冊 PDF…');
-  const dims={A4:[595,842],A5:[420,595],'方形':[595,595]}[bookOpts.size];
-  const imgs=await pageImages(list,1200);const pdfPages=[];
-  pdfPages.push({w:dims[0],h:dims[1],draw:(ctx,w,h)=>{ctx.fillStyle='#222';
-   ctx.font='bold 36px sans-serif';ctx.textAlign='center';ctx.fillText(bookOpts.title,w/2,h/2)}});
-  for(let i=0;i<imgs.length;i+=bookOpts.perPage){const pg=imgs.slice(i,i+bookOpts.perPage);
-   pdfPages.push({w:dims[0],h:dims[1],draw:(ctx,w,h)=>{const cols=bookOpts.perPage===1?1:2;
-    const rows=Math.ceil(pg.length/cols),cw=(w-72)/cols,ch=(h-72)/rows;
-    pg.forEach((im,k)=>{const x=36+(k%cols)*cw,y=36+Math.floor(k/cols)*ch;
-     ctx.drawImage(im.canvas,x+4,y+4,cw-8,ch-28);
-     ctx.fillStyle='#444';ctx.font='11px sans-serif';ctx.textAlign='left';
-     ctx.fillText(im.p.title||im.p.name,x+6,y+ch-8)})}})}
-  download(await makePDF(pdfPages),bookOpts.title+'.pdf');toast('相冊 PDF 已匯出')};
- bindFilmstrip()}
+let printOpts={cols:4,rows:5,size:'A4',caption:true};
 function renderPrint(){const list=selected().length?selected():filteredPhotos();
  $('#panelTools').innerHTML=`<h3>列印</h3>
  <div class="row"><label>欄</label><input id="prCols" type="number" min="1" max="8" value="${printOpts.cols}"></div>
  <div class="row"><label>列</label><input id="prRows" type="number" min="1" max="10" value="${printOpts.rows}"></div>
  <label class="small"><input type="checkbox" id="prCap" ${printOpts.caption?'checked':''}> 顯示檔名</label>
- <div class="small">聯絡表（contact sheet），共 ${list.length} 張。</div>
+ <div class="small">共 ${list.length} 張</div>
  <div class="row"><button id="printPdf">${il('file-down','匯出列印 PDF')}</button><button id="printNow">${il('printer','直接列印')}</button></div>`;
  $('#stage').innerHTML=`<div style="overflow:auto;flex:1"><div class="page" style="width:min(720px,94%)">
   <div class="ph" style="grid-template-columns:repeat(${printOpts.cols},1fr)">
   ${list.slice(0,printOpts.cols*printOpts.rows).map(p=>`<figure style="margin:0">
    <img src="${p.thumb}">${printOpts.caption?`<figcaption class="small" style="color:#555">${esc(p.name)}</figcaption>`:''}
    </figure>`).join('')}</div></div></div>`;
- $('#panelAdjust').innerHTML='<div class="small">輸出銳利化可在匯出對話框設定。</div>';
  $('#prCols').onchange=e=>{printOpts.cols=+e.target.value;render()};
  $('#prRows').onchange=e=>{printOpts.rows=+e.target.value;render()};
  $('#prCap').onchange=e=>{printOpts.caption=e.target.checked;render()};
@@ -1217,34 +1228,10 @@ function renderPrint(){const list=selected().length?selected():filteredPhotos();
       ctx.fillText(im.p.name,x+4,y+ch-6)}})}})}
   download(await makePDF(pages),'聯絡表.pdf');toast('列印 PDF 已匯出')};
  bindFilmstrip()}
-let slideTimer=null,slideIdx=0,slideAudio=null;
-function renderSlideshow(){const list=(selected().length?selected():filteredPhotos()).filter(p=>p.type==='photo');
- $('#panelTools').innerHTML=`<h3>幻燈片</h3><div class="small">共 ${list.length} 張（已選優先）</div>
- <div class="row"><label>每張秒數</label><input id="slideSec" type="number" value="4" min="1" max="30"></div>
- <div class="row"><label>轉場</label><select id="slideTrans"><option>淡入淡出</option><option>滑動</option><option>縮放</option></select></div>
- <div class="row"><label>背景音樂</label><input type="file" id="slideMusic" accept="audio/*"></div>
- <div class="row"><button id="slidePlay">${il('play','播放')}</button><button id="slideStop">${il('square','停止')}</button></div>`;
- $('#stage').innerHTML=`<div id="canvasWrap"><img id="slideImg" style="max-width:100%;max-height:100%;transition:opacity .8s,transform .8s">
-  <div id="slideCap" style="position:absolute;bottom:26px;left:0;right:0;text-align:center;font-size:18px;text-shadow:0 2px 8px #000"></div></div>
-  `;
- $('#panelAdjust').innerHTML='<div class="small">播放時套用修圖設定渲染。</div>';
- const show=async()=>{if(!list.length)return;const p=list[slideIdx%list.length];
-  const c=await renderPhoto(p,1600),img=$('#slideImg');if(!img)return;
-  const trans=$('#slideTrans').value;
-  img.style.opacity=0;img.style.transform=trans==='縮放'?'scale(1.06)':trans==='滑動'?'translateX(40px)':'none';
-  setTimeout(()=>{img.src=c.toDataURL('image/jpeg',.9);img.style.opacity=1;
-   img.style.transform='none';$('#slideCap').textContent=p.title||p.name},350);
-  slideIdx++};
- $('#slidePlay').onclick=()=>{slideIdx=0;show();
-  clearInterval(slideTimer);slideTimer=setInterval(show,(+$('#slideSec').value||4)*1000);
-  const f=$('#slideMusic').files[0];
-  if(f){slideAudio=new Audio(URL.createObjectURL(f));slideAudio.loop=true;slideAudio.play()}};
- $('#slideStop').onclick=()=>{clearInterval(slideTimer);slideAudio?.pause()};
- if(list.length)show();bindFilmstrip()}
 function renderWeb(){const list=selected().length?selected():filteredPhotos();
  $('#panelTools').innerHTML=`<h3>網頁藝廊</h3>
  <div class="row"><label>標題</label><input id="webTitle" value="我的藝廊" style="flex:1"></div>
- <div class="small">匯出單一 HTML 檔（影像內嵌），可直接分享或上傳任何靜態空間。共 ${list.length} 張。</div>
+ <div class="small">共 ${list.length} 張</div>
  <div class="row"><button id="webExport">${il('globe','匯出 HTML 藝廊')}</button></div>
  <h3>發佈收藏集</h3><div class="list">${S.publishSets.map((s,i)=>
   `<div data-pub="${i}">${esc(s.name)}（${esc(s.format)}）</div>`).join('')||'<div class="small">尚無</div>'}</div>
@@ -1252,7 +1239,6 @@ function renderWeb(){const list=selected().length?selected():filteredPhotos();
  $('#stage').innerHTML=`<div class="grid">${list.map(p=>
   `<div class="thumb" data-id="${p.id}"><img src="${p.thumb}"><div class="nm">${esc(p.title||p.name)}</div></div>`).join('')}</div>
   `;
- $('#panelAdjust').innerHTML='<div class="small">藝廊含標題、說明與評級顯示。</div>';
  $('#webExport').onclick=async()=>{toast('產生藝廊…');const title=$('#webTitle').value;
   const items=[];
   for(const p of list.filter(x=>x.type==='photo')){const c=await renderPhoto(p,1200);
@@ -1285,8 +1271,8 @@ function openExport(presetFormat){const list=selected().length?selected():cur()?
   <option value="0">無</option><option value="0.35">螢幕</option><option value="0.6">列印</option></select></div>
  <div class="row"><label>浮水印文字</label><input id="exWm" placeholder="© Adi" style="flex:1"></div>
  <div class="row"><label>浮水印圖片</label><input type="file" id="exWmImg" accept="image/*"></div>
- <label class="small"><input type="checkbox" id="exMeta" checked> 附帶設定檔 JSON（中繼資料）</label><br>
- <label class="small"><input type="checkbox" id="exShare"> 匯出後用系統分享（Web Share）</label>
+ <label class="small"><input type="checkbox" id="exMeta" checked> 附帶設定檔</label><br>
+ <label class="small"><input type="checkbox" id="exShare"> 匯出後分享</label>
  <div class="row" style="margin-top:14px"><button id="exGo">${il('download','開始匯出')}</button>
  <button onclick="document.getElementById('dlg').close()">${il('x','取消')}</button></div>`;
  dlg.showModal();
@@ -1321,13 +1307,10 @@ function openExport(presetFormat){const list=selected().length?selected():cur()?
   toast('匯出完成')}}
 /* ---------- Catalog dialog: sync package (no cloud; B2 paused per Adi) ---------- */
 function openCatalog(){const dlg=$('#dlg');dlg.innerHTML=`<h3>目錄</h3>
- <div class="small">目錄存於此瀏覽器 IndexedDB（照片＋非破壞性設定，重載保留）。<br>
- 同步方式：匯出/匯入目錄封裝檔，在裝置間搬移（雲端同步未啟用）。</div>
- <div class="row"><button id="catExport">${il('archive','匯出目錄封裝（含照片）')}</button></div>
+ <div class="row"><button id="catExport">${il('archive','匯出目錄封裝')}</button></div>
  <div class="row"><button id="catImport">${il('upload','匯入目錄封裝')}</button>
  <input type="file" id="catFile" accept=".json" class="hidden"></div>
  <div class="row"><button id="catStats">${il('chart-bar','目錄統計')}</button></div>
- <div class="small">介面圖示：Lucide（ISC License），本地打包，離線可用。</div>
  <div class="row"><button onclick="document.getElementById('dlg').close()">${il('x','關閉')}</button></div>`;
  dlg.showModal();
  $('#catStats').onclick=()=>toast(`照片 ${S.photos.length} 張，收藏集 ${S.collections.length}，智慧收藏集 ${S.smart.length}，預設集 ${S.presets.length}`);
@@ -1362,7 +1345,7 @@ function makeCollapsible(aside){if(!aside)return;
   nodes.forEach(x=>body.appendChild(x));
   const paint=()=>{const c=collapsedPanels.has(key);sec.classList.toggle('collapsed',c);
    const title=key.slice(aside.id.length+1);
-   const PANEL_ICONS={'目錄':'database','資料夾':'folder','收藏集':'folder-heart','關鍵字':'tags','匯入設定':'image-plus','中繼資料':'info','影片':'video','EXIF / 檔案':'camera','導覽器':'compass','設定檔（Profile）':'palette','預設集':'bookmark','快照':'camera','歷史紀錄':'history','基本':'sun','色調曲線':'spline','HSL / 彩色混合器':'palette','色彩分級':'blend','細節':'scan','鏡頭校正':'aperture','變形 / 直立':'move','效果':'circle-dot','校準':'sliders-horizontal','裁切':'crop','遮色片（傳統工具）':'layers','修復點':'bandage','軟打樣':'printer','地圖':'map','相冊':'book-open','列印':'printer','幻燈片':'monitor-play','網頁藝廊':'globe','發佈收藏集':'share-2'};
+   const PANEL_ICONS={'目錄':'database','資料夾':'folder','收藏集':'folder-heart','關鍵字':'tags','匯入設定':'image-plus','中繼資料':'info','影片':'video','EXIF / 檔案':'camera','導覽器':'compass','設定檔（Profile）':'palette','預設集':'bookmark','快照':'camera','歷史紀錄':'history','基本':'sun','色調曲線':'spline','HSL / 彩色混合器':'palette','色彩分級':'blend','細節':'scan','鏡頭校正':'aperture','變形 / 直立':'move','效果':'circle-dot','校準':'sliders-horizontal','裁切':'crop','遮色片（傳統工具）':'layers','修復點':'bandage','軟打樣':'printer','列印':'printer','網頁藝廊':'globe','發佈收藏集':'share-2'};
    h.innerHTML=`<span class="tri">${icon(c?'chevron-right':'chevron-down')}</span>${icon(PANEL_ICONS[title]||'sliders-horizontal')}<span>${esc(title)}</span>`};
   h.classList.add('panel-head');paint();
   h.onclick=()=>{collapsedPanels.has(key)?collapsedPanels.delete(key):collapsedPanels.add(key);paint()}})}
@@ -1375,10 +1358,9 @@ function afterRender(){makeCollapsible($('#panelTools'));makeCollapsible($('#pan
  updateFilmstrip();updateStatus()}
 function render(){if(document.body)document.body.dataset.module=S.module;$('#modules').innerHTML=MODULES.map(([m,n,ic])=>
  `<button data-mod="${m}" class="${S.module===m?'on':''}">${il(ic,n)}</button>`).join('');
- $$('#modules [data-mod]').forEach(b=>b.onclick=()=>{clearInterval(slideTimer);
-  S.module=b.dataset.mod;render()});
- ({library:renderLibrary,develop:renderDevelop,map:renderMap,book:renderBook,
-   slideshow:renderSlideshow,print:renderPrint,web:renderWeb})[S.module]();
+ $$('#modules [data-mod]').forEach(b=>b.onclick=()=>{S.module=b.dataset.mod;render()});
+ ({library:renderLibrary,develop:renderDevelop,
+   print:renderPrint,web:renderWeb})[S.module]();
  afterRender()}
 function togglePanel(){const el=$('#panel');
  const open=!el.classList.contains('open');
@@ -1427,7 +1409,7 @@ let resizeTimer=null;
 addEventListener('resize',()=>{positionOverlay();clearTimeout(resizeTimer);
  resizeTimer=setTimeout(()=>{if(S.module==='develop'){drawCurve();renderDevelopCanvas()}},200)});
 if('serviceWorker'in navigator&&location.protocol.startsWith('http'))
- navigator.serviceWorker.register('sw.js?v=7',{updateViaCache:'none'}).catch(()=>{});
+ navigator.serviceWorker.register('sw.js?v=8',{updateViaCache:'none'}).catch(()=>{});
 function bootDone(){window.__photolabsBooted=true;const b=$('#boot');if(b){if(b.remove)b.remove();else if(b.style)b.style.display='none'}}
 try{render();bootDone()}catch(e){if(window.bootError)bootError(e.message);throw e}
 Promise.race([loadCatalog(),new Promise((_,rej)=>setTimeout(()=>rej(new Error('目錄開啟逾時')),5000))])

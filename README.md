@@ -15,7 +15,7 @@ python3 -m http.server 8765
 單一面板（不分左右）：桌面單一側欄、手機單一底部抽屜，調滑桿時照片保持可見。頂欄有上一步、下一步、整個重設（可上一步還原）。
 
 ## 模組
-圖庫／修圖／地圖／相冊／幻燈片／列印／網頁，功能對照與限制見 `feature-checklist.md`。
+圖庫／修圖／列印／網頁，功能對照與限制見 `feature-checklist.md`。
 
 ## 技術
 - 非破壞性編輯：設定與原圖分離，歷史/快照/虛擬副本/預設集
@@ -29,7 +29,7 @@ python3 -m http.server 8765
 `node tests/unit-test.mjs`（11 項管線/遮色片單元測試）；UI 與 RAW 實測紀錄見 feature-checklist.md，截圖在 tests/。
 
 ## 線上版
-- Production：https://photolabs-three.vercel.app/?v=7 （Vercel Hobby，2026-12-25 部署）
+- Production：https://photolabs-three.vercel.app/?v=8 （Vercel Hobby，2026-12-25 部署）
 - 部署別名：https://photolabs-akaidady2020-7696s-projects.vercel.app
 - GitHub repo：https://github.com/Adi-0504/photolab
 - Live：https://photolabs-three.vercel.app

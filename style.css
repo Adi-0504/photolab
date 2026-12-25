@@ -243,3 +243,30 @@ dialog::backdrop{background:#000a}
 }
 @media print{header,aside,.toolbar,#filmstrip,#statusbar,#mobileToggles{display:none!important}
   body{height:auto;overflow:visible}main{height:auto}}
+
+/* custom slider: transform-driven thumb, 1:1 finger tracking */
+.cslider{position:relative;flex:1;min-width:64px;height:38px;touch-action:none;
+ -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;cursor:pointer;outline:none}
+.cslider .ctrack{position:absolute;left:0;right:0;top:50%;height:6px;margin-top:-3px;
+ background:#585858;border-radius:3px;overflow:hidden}
+.cslider .cfill{position:absolute;inset:0;background:#7fa8c9;border-radius:3px;
+ transform:scaleX(0);transform-origin:left center;will-change:transform}
+.cslider .cthumb{position:absolute;left:0;top:50%;width:24px;height:24px;margin-left:-12px;
+ border-radius:50%;background:#e8e8e8;border:2px solid #1c1c1c;box-shadow:0 1px 5px #000a;
+ transform:translate3d(0,-50%,0);will-change:transform;pointer-events:none}
+.cslider.drag .cthumb,.cslider:focus-visible .cthumb{background:#fff;box-shadow:0 0 0 3px rgba(127,168,201,.45)}
+@media (max-width:820px){
+ .cslider{height:48px}
+ .cslider .ctrack{height:8px;margin-top:-4px;border-radius:4px}
+ .cslider .cthumb{width:30px;height:30px;margin-left:-15px}
+}
+
+/* larger touch radius: 64px tall hit area, whole row draggable */
+@media (max-width:820px){
+ .row{min-height:64px;touch-action:pan-y}
+ .cslider{height:64px}
+ .cslider .cthumb{width:32px;height:32px;margin-left:-16px}
+ .cslider .ctrack{height:8px}
+}
+
+@media (max-width:820px){.cslider{height:64px}.row{min-height:64px}}
