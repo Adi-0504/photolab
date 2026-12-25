@@ -6,7 +6,7 @@
 <title>photolabs — 獨立專業修圖</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 <style>
 html,body{margin:0;background:#1e1e1e;color:#d6d6d6;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif}
 #boot{position:fixed;inset:0;background:#1e1e1e;color:#d6d6d6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:999;padding:24px;text-align:center}
@@ -28,6 +28,9 @@ setTimeout(function(){if(!window.__photolabsBooted)bootError('載入時間過長
 <header>
   <div class="logo">photolabs <span>PHOTO EDITOR</span></div>
   <div class="headBtns">
+    <button id="btnUndo" title="上一步 (Ctrl/Cmd+Z)" aria-label="上一步" disabled>上一步</button>
+    <button id="btnRedo" title="下一步 (Shift+Ctrl/Cmd+Z)" aria-label="下一步" disabled>下一步</button>
+    <button id="btnReset" title="重設全部修圖設定" aria-label="重設">重設</button>
     <button id="btnImport">匯入照片</button>
     <button id="btnImportFolder">匯入資料夾</button>
     <button id="btnExport">匯出</button>
@@ -39,9 +42,11 @@ setTimeout(function(){if(!window.__photolabsBooted)bootError('載入時間過長
   <input type="file" id="folderInput" webkitdirectory multiple class="hidden">
 </header>
 <main>
-  <aside id="left" aria-label="左面板"></aside>
   <section class="stage" id="stage"></section>
-  <aside class="right" id="right" aria-label="右面板"></aside>
+  <aside id="panel" aria-label="面板">
+    <div id="panelTools"></div>
+    <div id="panelAdjust"></div>
+  </aside>
 </main>
 <footer id="filmstrip" aria-label="底片列"></footer>
 <div id="statusbar">
@@ -50,13 +55,12 @@ setTimeout(function(){if(!window.__photolabsBooted)bootError('載入時間過長
   <span id="stModule"></span>
 </div>
 <div id="mobileToggles">
-  <button id="tglLeft" aria-label="開關左面板">左面板</button>
-  <button id="tglRight" aria-label="開關右面板">右面板</button>
+  <button id="tglPanel" aria-label="開關面板">面板</button>
 </div>
 <div id="dropHint">放開以匯入照片</div>
 <div id="toast"></div>
 <dialog id="dlg"></dialog>
-<script src="vendor/UTIF.js?v=6"></script>
-<script type="module" src="app.js?v=6"></script>
+<script src="vendor/UTIF.js?v=7"></script>
+<script type="module" src="app.js?v=7"></script>
 </body>
 </html>

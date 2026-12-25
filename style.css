@@ -54,27 +54,35 @@ h3.panel-head>.lucide{width:14px;height:14px;color:#9a9a9a}
 dialog h3{display:flex;align-items:center;gap:6px}
 
 /* ---- top bar: identity + import/export left, module tabs right ---- */
-header{display:flex;align-items:center;gap:14px;background:var(--head);min-height:44px;
+header{display:flex;align-items:center;gap:10px;background:var(--head);min-height:44px;
   padding:0 12px;border-bottom:1px solid var(--line);flex:none;z-index:40}
 header .logo{font-size:15px;font-weight:600;letter-spacing:.06em;color:#eee;white-space:nowrap}
 header .logo span{color:var(--muted);font-size:10px;letter-spacing:.22em;margin-left:4px}
-.headBtns{display:flex;gap:6px}
-.headBtns button{background:#3d3d3d;padding:4px 11px}
+.headBtns{display:flex;gap:5px;flex:none}
+.headBtns button,nav button{white-space:nowrap}
+.headBtns button{background:#3d3d3d;padding:5px 9px}
 #btnExport{background:var(--accent-dim);border-color:#4d6a88;color:#eaf2fa}
 #btnExport:hover{background:#44607e}
 header .spacer{flex:1}
 nav{display:flex;gap:2px}
-nav button{border:none;background:none;font-size:13px;padding:8px 11px 6px;color:#a8a8a8;
+nav button{border:none;background:none;font-size:12.5px;padding:8px 8px 6px;color:#a8a8a8;
   border-bottom:2px solid transparent;border-radius:0}
 nav button:hover{background:none;color:#e8e8e8}
 nav button.on{background:none;color:#fff;border-bottom:2px solid var(--accent)}
 
 /* ---- main three-column workspace (panels beside the photo, never over it) ---- */
 main{display:flex;flex:1;min-height:0}
-aside{width:242px;flex:none;background:var(--panel);border-right:1px solid var(--line);
-  overflow-y:auto;overflow-x:hidden}
-aside.right{width:322px;border-right:none;border-left:1px solid var(--line)}
-aside>.small{padding:12px;line-height:1.7}
+aside#panel{width:384px;flex:none;background:var(--panel);border-left:1px solid var(--line);
+  overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column}
+#panelTools,#panelAdjust{flex:none}
+body[data-module="develop"] #panelAdjust{order:1}
+body[data-module="develop"] #panelTools{order:2}
+#panel .small{padding-left:12px;padding-right:12px}
+aside>.small,#panelTools>.small,#panelAdjust>.small{padding:12px;line-height:1.7}
+button:disabled{opacity:.38;cursor:default}
+button:disabled:hover{background:var(--btn)}
+#btnUndo,#btnRedo,#btnReset{font-weight:600;padding:5px 12px}
+#btnReset{border-color:#6a5548}
 section.stage{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--bg)}
 
 /* collapsible panel sections */
@@ -182,25 +190,29 @@ dialog::backdrop{background:#000a}
   display:none;align-items:center;justify-content:center;font-size:26px;z-index:98;pointer-events:none}
 #mobileToggles{display:none}
 
-@media(max-width:1120px){aside{width:204px}aside.right{width:282px}}
+@media(max-width:1400px){header .logo span{display:none}}
+@media(max-width:1120px){aside#panel{width:332px}}
 
 /* ---- mobile: panels become a bottom sheet; the photo stays visible above it.
    The sheet is in-flow (main is a column), so opening it shrinks the stage
    instead of covering the photo. ---- */
 @media(max-width:760px){
-  header{flex-wrap:wrap;min-height:0;padding:7px 8px 0;gap:6px 8px}
+  header{flex-wrap:wrap;min-height:0;padding:7px 8px 0;gap:6px 8px;max-width:100vw;overflow:hidden}
+  #btnImport span,#btnImportFolder span,#btnExport span,#btnCatalog span{display:none}
+  #btnImport,#btnImportFolder,#btnExport,#btnCatalog{padding:7px 9px}
   header .logo{font-size:14px}
   header .logo span{display:none}
-  .headBtns{margin-left:auto;gap:4px}
+  .headBtns{margin-left:auto;gap:4px;flex-wrap:nowrap;justify-content:flex-end;min-width:0}
+  #btnUndo,#btnRedo,#btnReset{padding:7px 10px;font-size:12.5px}
   .headBtns button{padding:4px 8px;font-size:11.5px}
   header .spacer{display:none}
   nav{order:3;width:100%;overflow-x:auto;flex-wrap:nowrap;-webkit-overflow-scrolling:touch}
   nav button{flex:none;padding:7px 10px 5px;font-size:12.5px}
   main{flex-direction:column}
   section.stage{order:1;flex:1;min-height:0}
-  aside,aside.right{order:2;display:none;width:100%;height:45vh;height:45dvh;flex:none;
+  aside#panel{order:2;display:none;width:100%;height:45vh;height:45dvh;flex:none;
     border:none;border-top:1px solid #111;box-shadow:0 -8px 22px #0009}
-  aside.open{display:block;animation:sheetUp .22s ease-out}
+  aside#panel.open{display:flex;animation:sheetUp .22s ease-out}
   @keyframes sheetUp{from{transform:translateY(26px);opacity:.4}to{transform:none;opacity:1}}
   .toolbar{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch}
   .row{min-height:48px}
@@ -221,7 +233,7 @@ dialog::backdrop{background:#000a}
   #filmstrip{height:64px;padding:6px 8px;gap:6px}
   #filmstrip img{height:46px;max-width:76px}
   #statusbar{height:24px;gap:10px;font-size:10.5px}
-  #mobileToggles{display:flex;position:fixed;right:10px;bottom:98px;gap:6px;z-index:70;
+  #mobileToggles{display:flex;position:fixed;right:10px;bottom:98px;gap:6px;z-index:999;pointer-events:auto;
     transition:bottom .22s ease-out}
   body.sheet-open #mobileToggles{bottom:calc(45vh + 98px);bottom:calc(45dvh + 98px)}
   #mobileToggles button{background:rgba(46,46,46,.94);border:1px solid #5c5c5c;border-radius:16px;
