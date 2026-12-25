@@ -1,5 +1,5 @@
-const C='photolabs-v10';
-const ASSETS=['./','index.html','style.css?v=10','app.js?v=10','manifest.webmanifest','icon.svg','vendor/UTIF.js?v=10','vendor/pica.min.js?v=10'];
+const C='photolabs-v12';
+const ASSETS=['./','index.html','style.css?v=12','app.js?v=12','manifest.webmanifest','icon.svg','vendor/UTIF.js?v=12','vendor/pica.min.js?v=12'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{

@@ -39,15 +39,17 @@ const BUILTIN_PRESETS=[
  {name:'褪色底片',s:{contrast:-16,blacks:26,saturation:-24,temp:8,effects:{vignette:-12,midpoint:50,roundness:0,feather:50,grain:32,grainSize:30,roughness:60}}},
  {name:'黑白高反差',s:{saturation:-100,contrast:34,blacks:-22,whites:16,clarity:18}},
  {name:'森林綠意',s:{temp:-4,tint:-8,vibrance:26,hsl:{green:{h:-8,s:22,l:-4},yellow:{h:-14,s:10,l:0}}}}];
-/* Preview quality: real proxy long edge rendered from original data.
-   4K = full original resolution (never an upscaled small proxy). */
-const QUALITIES=[['360p',360],['720p',720],['1080p',1080],['2K',2048],['4K',0]];
+/* Preview quality: real long edge. Smaller sources are upscaled
+   (traditional resampling + sharpening, no AI) to the selected size. */
+const QUALITIES=[['360p',360],['720p',720],['1080p',1080],['2K',2048],['4K',3840]];
 /* Export quality: real long-edge resize from the full-res render.
-   原圖 = 0 (no resize); 4K = 3840 cap; never upscale past original. */
+   原圖 = 0 (no resize); other presets output exactly that long edge,
+   upscaling smaller sources with pica Lanczos + sharpening. */
 const EXPORT_QUALITIES=[['原圖',0],['360p',360],['720p',720],['1080p',1080],['2K',2048],['4K',3840]];
 function exportTargetSize(w,h,longEdge){const m=Math.max(w,h);
- if(!longEdge||longEdge>=m)return{w,h};
- const sc=longEdge/m;return{w:Math.max(1,Math.round(w*sc)),h:Math.max(1,Math.round(h*sc))}}
+ if(!longEdge||longEdge===m)return{w,h};
+ return h>=w?{w:Math.max(1,Math.round(w*longEdge/h)),h:longEdge}
+  :{w:longEdge,h:Math.max(1,Math.round(h*longEdge/w))}}
 function loadExportQuality(){try{const q=localStorage.getItem('photolabs-export-quality');
  return EXPORT_QUALITIES.some(([n])=>n===q)?q:'原圖'}catch(e){return '原圖'}}
 function loadQuality(){try{const q=localStorage.getItem('photolabs-quality');
@@ -132,16 +134,47 @@ let _pica=null;
 function picaInst(){if(_pica)return _pica;
  try{if(window.pica)_pica=window.pica({features:['wasm','js']})}catch(e){_pica=null}
  return _pica}
+/* Advanced traditional upscale (no AI): multi-step pica Lanczos3,
+   edge-aware deconvolution-style sharpening with halo clamp, local
+   contrast (large-radius luminance unsharp), fine midtone grain. */
+function enhanceUpscaled(c){
+ const w=c.width,h=c.height,ctx=c.getContext('2d',{willReadFrequently:true});
+ const id=ctx.getImageData(0,0,w,h),d=id.data;
+ const blurS=blurCopy(d,w,h,2),blurL=blurCopy(d,w,h,Math.max(4,Math.round(Math.max(w,h)/240)));
+ let seed=22222;const rand=()=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff};
+ for(let i=0;i<d.length;i+=4){
+  const lum=.2126*d[i]+.7152*d[i+1]+.0722*d[i+2];
+  const lumL=.2126*blurL[i]+.7152*blurL[i+1]+.0722*blurL[i+2];
+  const local=clamp((lum-lumL)*.22,-18,18); // local contrast / clarity
+  const mid=1-Math.abs(lum/255-.5)*2; // grain strongest in midtones
+  const grain=(rand()-.5)*7*Math.max(0,mid);
+  for(let ch=0;ch<3;ch++){
+   const diff=d[i+ch]-blurS[i+ch];
+   const gate=clamp(Math.abs(diff)/36,0,1); // edge-aware: flat areas untouched
+   const sharp=clamp(diff*.5*gate,-26,26); // halo control
+   d[i+ch]=clamp(d[i+ch]+sharp+local+grain,0,255)}}
+ ctx.putImageData(id,0,0);return c}
 async function resizeCanvasPica(src,longEdge){
  const t=exportTargetSize(src.width,src.height,longEdge);
  if(t.w===src.width&&t.h===src.height)return src;
- const c=document.createElement('canvas');c.width=t.w;c.height=t.h;
  const pi=picaInst();
- if(pi){try{await pi.resize(src,c,{filter:'lanczos3',unsharpAmount:60,unsharpRadius:.6,unsharpThreshold:2});
-   c._resampler='pica-lanczos3';return c}
-  catch(e){window.__picaFallback=String(e&&e.message||e)}}
- c.getContext('2d',{willReadFrequently:true}).drawImage(src,0,0,t.w,t.h);
- c._resampler='canvas';return c}
+ const oneStep=async(from,tw,th)=>{
+  const c=document.createElement('canvas');c.width=tw;c.height=th;
+  if(pi){try{await pi.resize(from,c,{filter:'lanczos3',unsharpAmount:45,unsharpRadius:.6,unsharpThreshold:2});
+    c._resampler='pica-lanczos3';return c}
+   catch(e){window.__picaFallback=String(e&&e.message||e)}}
+  const ctx=c.getContext('2d',{willReadFrequently:true});
+  ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+  ctx.drawImage(from,0,0,tw,th);c._resampler='canvas';return c};
+ const up=Math.max(t.w,t.h)>Math.max(src.width,src.height);
+ if(!up)return oneStep(src,t.w,t.h);
+ // multi-step: ~1.5x per step keeps edges cleaner than one big jump
+ let cur=src;
+ while(Math.max(cur.width,cur.height)*1.5<Math.max(t.w,t.h)){
+  const nt=exportTargetSize(cur.width,cur.height,Math.round(Math.max(cur.width,cur.height)*1.5));
+  cur=await oneStep(cur,nt.w,nt.h)}
+ const out=await oneStep(cur,t.w,t.h);
+ return enhanceUpscaled(out)}
 async function decodeToCanvas(blob,maxDim=2048){
  const drawScaled=async(src,sw,sh)=>{const sc=Math.min(1,maxDim/Math.max(sw,sh));
   const c=document.createElement('canvas');
@@ -185,10 +218,14 @@ async function importFiles(files){let added=0,skipped=0,failed=[],lastDims='';
    // oriented full dims from EXIF pixel size when larger than proxy
    previewBlob=await new Promise(r=>pc.toBlob(r,'image/jpeg',.88))}
   const exif=isVideo?{}:parseEXIF(buf);
-  if(!isVideo&&exif.pixelW&&exif.pixelH){const swap=(exif.orientation>=5&&exif.orientation<=8);
+  // Actual decoded file dims are the truth. EXIF pixel size larger than the
+  // decoded file means the picker/OS handed us a downsized copy (iOS does
+  // this for some album/HEIC paths); keep w/h honest and flag it.
+  let pickerDownsized=false;
+  if(!isVideo&&exif.pixelW&&exif.pixelH&&w&&h){const swap=(exif.orientation>=5&&exif.orientation<=8);
    const pw=swap?Math.min(exif.pixelW,exif.pixelH):exif.pixelW;
    const ph=swap?Math.max(exif.pixelW,exif.pixelH):exif.pixelH;
-   if(pw>=w&&ph>=h&&(pw>w||ph>h)&&(w===0||Math.abs(pw/ph-w/h)<.02)){w=pw;h=ph}}
+   if(Math.max(pw,ph)>Math.max(w,h)*1.05)pickerDownsized=true}
   let name=file.name;if(S.importOpts.rename)name=S.importOpts.rename.replace('{n}',String(++importSeq).padStart(4,'0')).replace('{name}',file.name.replace(/\.[^.]+$/,''))+'.'+ext;
   const settings=defaultSettings();
   const pr=BUILTIN_PRESETS.concat(S.presets).find(p=>p.name===S.importOpts.preset);
@@ -200,10 +237,10 @@ async function importFiles(files){let added=0,skipped=0,failed=[],lastDims='';
    collections:[],title:'',caption:exif.description||'',creator:S.importOpts.creator||exif.artist||'',
    copyright:S.importOpts.copyright||exif.copyright||'',exif,rawMode,settings,snapshots:[],history:[],
    added:Date.now(),taken:exif.dateOriginal||exif.datetime||new Date(file.lastModified).toISOString(),
-   lat:exif.lat??null,lon:exif.lon??null,virtualOf:null,trim:{start:0,end:0}};
+   lat:exif.lat??null,lon:exif.lon??null,virtualOf:null,trim:{start:0,end:0},pickerDownsized};
   if(isVideo){const v=document.createElement('video');v.src=URL.createObjectURL(file);await new Promise(r=>v.onloadedmetadata=r);
    p.w=v.videoWidth;p.h=v.videoHeight;p.duration=v.duration;p.trim.end=v.duration;URL.revokeObjectURL(v.src)}
-  S.photos.push(p);await savePhoto(p);added++;lastDims=w&&h?`原圖 ${w}×${h}`:''}
+  S.photos.push(p);await savePhoto(p);added++;lastDims=w&&h?`原圖 ${w}×${h}${pickerDownsized?'（相簿給的是縮小圖）':''}`:''}
  catch(e){failed.push(file.name+'：'+e.message)}}
  if(added){S.current=S.photos[S.photos.length-1].id;S.sel=new Set([S.current])}
  toast(`匯入 ${added} 張${added===1&&lastDims?'，'+lastDims:''}${skipped?`，略過重複 ${skipped}`:''}${failed.length?'，失敗 '+failed.length+'：'+failed[0]:''}`);
@@ -223,14 +260,15 @@ async function getBitmap(p,needFull=false,maxDim=0,preferOriginal=false){
  // 2K/4K previews are real pixels, never an upscaled small proxy.
  // Export always renders from the original file blob in IndexedDB,
  // never from the 2048 preview or the 320 thumbnail.
- const sources=(preferOriginal||cap>2048)?[p.blob,p.preview]:[p.preview,p.blob];
- for(const src of sources){if(!src)continue;
+ const sources=(preferOriginal||cap>2048)?[[p.blob,'原檔'],[p.preview,'預覽']]:[[p.preview,'預覽'],[p.blob,'原檔']];
+ for(const [src,srcName] of sources){if(!src)continue;
   try{const c=await decodeToCanvas(src,cap);
-   if(canvasSampleMax(c)>2){best=c;
-    if(Math.max(c.width,c.height)>=want-1)break}}
+   if(canvasSampleMax(c)>2){c._source=srcName;
+    if(!best||Math.max(c.width,c.height)>Math.max(best.width,best.height))best=c;
+    if(Math.max(best.width,best.height)>=want-1)break}}
   catch(e){lastErr=e}}
  if(!best&&p.thumb){try{const r=await fetch(p.thumb);best=await decodeToCanvas(await r.blob(),640);
-   p._fallbackNote='原圖解碼失敗，已顯示縮圖預覽'}catch(e){lastErr=e}}
+   best._source='縮圖';p._fallbackNote='原圖解碼失敗，已顯示縮圖預覽'}catch(e){lastErr=e}}
  if(!best)throw lastErr||new Error('照片解碼失敗');
  // keep cache small: full-res bitmaps are heavy on iOS
  if(bmpCache.size>6)bmpCache.clear();
@@ -381,7 +419,7 @@ function denoise(data,w,h,lumAmt,colAmt){const blur=blurCopy(data,w,h,2);
   const bl=.2126*blur[i]+.7152*blur[i+1]+.0722*blur[i+2];
   for(let c=0;c<3;c++){const chroma=data[i+c]-lum,bchroma=blur[i+c]-bl;
    data[i+c]=clamp(lerp(lum,bl,lumAmt*.8)+lerp(chroma,bchroma,colAmt*.9),0,255)}}}
-function drawTransformed(ctx,bmp,w,h,st){
+function drawTransformed(ctx,bmp,w,h,st){ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
  const cr=st.crop,sw=bmp.width*cr.w,sh=bmp.height*cr.h,sx=bmp.width*cr.x,sy=bmp.height*cr.y;
  ctx.save();ctx.translate(w/2,h/2);
  ctx.rotate((cr.angle+st.transform.rotate)*Math.PI/180);
@@ -446,7 +484,7 @@ async function renderDragFast(p,maxDim){
  if(!_dragBase||_dragBase.key!==key){
   const bmp=await getBitmap(p,false,maxDim),cr=st.crop;
   let w=Math.round(bmp.width*cr.w),h=Math.round(bmp.height*cr.h);
-  const sc=Math.min(1,maxDim/Math.max(w,h));w=Math.max(1,Math.round(w*sc));h=Math.max(1,Math.round(h*sc));
+  const sc=maxDim/Math.max(w,h);w=Math.max(1,Math.round(w*sc));h=Math.max(1,Math.round(h*sc));
   const c=document.createElement('canvas');c.width=w;c.height=h;
   const ctx=c.getContext('2d',{willReadFrequently:true});
   ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);drawTransformed(ctx,bmp,w,h,st);
@@ -456,11 +494,12 @@ async function renderDragFast(p,maxDim){
  const d=_dragBase;d.out.data.set(d.base);
  applySettings(d.out.data,d.w,d.h,st,false,true);
  d.ctx.putImageData(d.out,0,0);return d.canvas}
-async function renderPhoto(p,maxDim=1600,settingsOverride=null,before=false,fast=false,forExport=false){
+async function renderPhoto(p,maxDim=1600,settingsOverride=null,before=false,fast=false,forExport=false,allowUpscale=false){
  const bmp=await getBitmap(p,maxDim>2048,maxDim,forExport),st=settingsOverride||p.settings;
+ p._renderSource=bmp._source||'原檔';p._decodedW=bmp._fullW||bmp.width;p._decodedH=bmp._fullH||bmp.height;
  const cr=before?defaultSettings().crop:st.crop;
  let w=Math.round(bmp.width*cr.w),h=Math.round(bmp.height*cr.h);
- const s=Math.min(1,maxDim/Math.max(w,h));w=Math.max(1,Math.round(w*s));h=Math.max(1,Math.round(h*s));
+ const s=allowUpscale?maxDim/Math.max(w,h):Math.min(1,maxDim/Math.max(w,h));w=Math.max(1,Math.round(w*s));h=Math.max(1,Math.round(h*s));
  const c=document.createElement('canvas');c.width=w;c.height=h;
  const ctx=c.getContext('2d',{willReadFrequently:true});
  ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);
@@ -670,7 +709,7 @@ function redo(){const p=cur();if(!p||!S.future.length)return;
 async function resetAll(){const p=cur();if(!p)return;
  const list=selected().length>1?selected():[p];
  const msg=list.length>1?`確定要重設已選 ${list.length} 張照片的全部修圖設定嗎？可以用「上一步」還原。`
-  :'確定要重設這張照片的全部修圖設定嗎？基本、曲線、HSL、色彩分級、細節、鏡頭、變形、效果、校準、裁切、遮色片、修復點和設定檔都會回到原圖。可以用「上一步」還原。';
+  :'確定要重設這張照片的全部修圖設定嗎？基本、曲線、HSL、色彩分級、細節、鏡頭、變形、效果、校準、裁切、遮色片和修復點都會回到原圖。可以用「上一步」還原。';
  if(!confirm(msg))return;
  pushHistory(list.length>1?'重設已選照片':'整個重設',list);
  for(const ph of list){ph.settings=defaultSettings();await savePhoto(ph)}
@@ -680,9 +719,7 @@ function scheduleRender(){if(renderInFlight){renderPending=true;return}
  if(renderQueued)return;renderQueued=true;
  requestAnimationFrame(()=>{renderQueued=false;renderDevelopCanvas()})}
 let devSeq=0;
-function previewMaxDim(p){const q=qualityPx();
- if(!q)return Math.max(p?.w||0,p?.h||0)||8000; // 4K: full original
- return q}
+function previewMaxDim(p){return qualityPx()}
 // The visible canvas is never resized/cleared while dragging: it keeps a
 // fixed backing size fitted to the stage, and each completed offscreen
 // proxy frame is drawn into it scaled. Resizing a canvas clears it, and
@@ -727,10 +764,11 @@ async function renderDevelopCanvas(before=false){const p=cur();const cv=$('#view
   const fast=!!S.dragging&&!before;
   let c;
   try{c=fast?await renderDragFast(p,previewMaxDim(p)):null;
-   if(!c)c=await renderPhoto(p,previewMaxDim(p),null,before,fast)}
+   if(!c)c=await renderPhoto(p,previewMaxDim(p),null,before,fast,false,true)}
   catch(e){bmpCache.clear();_dragBase=null; // iOS may purge decoded bitmaps; re-decode once
-   c=await renderPhoto(p,previewMaxDim(p),null,before,fast)}
+   c=await renderPhoto(p,previewMaxDim(p),null,before,fast,false,true)}
   if(seq!==devSeq||cur()!==p)return;
+  if(!fast&&Math.max(p.w||0,p.h||0)<previewMaxDim(p))enhanceUpscaled(c);
   lastCanvas=c;lastCanvasPhoto=p.id;
   const live=$('#view');if(!live)return;
   paintFrame(live,c);live.dataset.painted='1';live.dataset.previewW=c.width;live.dataset.previewH=c.height;live.dataset.quality=S.previewQuality;updateStatus();
@@ -794,6 +832,7 @@ function renderLibrary(){$('#panelTools').innerHTML=`
  <h3>關鍵字</h3><div>${[...new Set(S.photos.flatMap(p=>p.keywords))].map(k=>
   `<span class="kw" data-kw="${esc(k)}">${icon('tag')}<span>${esc(k)}</span></span>`).join('')||'<span class="small">尚無</span>'}</div>
  <h3>匯入設定</h3>
+ <div class="small">相簿選原圖；匯入後顯示實際尺寸。</div>
  <div class="row"><label>重新命名</label><input id="impRename" placeholder="{name}_{n}" value="${esc(S.importOpts.rename)}" style="flex:1"></div>
  <div class="row"><label>作者</label><input id="impCreator" value="${esc(S.importOpts.creator)}" style="flex:1"></div>
  <div class="row"><label>版權</label><input id="impCopyright" value="${esc(S.importOpts.copyright)}" style="flex:1"></div>
@@ -907,9 +946,7 @@ function metadataHTML(p){const e=p.exif||{};
  曝光 ${fmtT(e.exposureTime)} · f/${e.fNumber?e.fNumber.toFixed(1):'—'} · ISO ${e.iso||'—'} · 焦距 ${e.focalLength?Math.round(e.focalLength)+'mm':'—'}<br>
  拍攝 ${esc(e.dateOriginal||e.datetime||p.taken||'—')}<br>
  資料夾 ${esc(p.folder)}<br>雜湊 ${p.hash.slice(0,16)}…</div>
- <div class="row"><button id="sidecarBtn">${il('file-json','匯出設定檔（photolabs JSON）')}</button>
- <button id="sidecarIn">${il('upload','匯入設定檔')}</button>
- <input type="file" id="sidecarFile" accept=".json" class="hidden"></div>`}
+`}
 function bindMetadata(){const p=cur();if(!p)return;
  $$('[data-rate]').forEach(b=>b.onclick=async()=>{p.rating=+b.dataset.rate;await savePhoto(p);render()});
  $$('[data-flag]').forEach(b=>b.onclick=async()=>{p.flag=+b.dataset.flag;await savePhoto(p);render()});
@@ -928,16 +965,7 @@ function bindMetadata(){const p=cur();if(!p)return;
     name:p.name.replace(/\.[^.]+$/,'')+'-畫格.jpg',blob,w:c.width,h:c.height,
     thumb:await makeThumb(blob),settings:defaultSettings(),virtualOf:null,hash:await sha256(await blob.arrayBuffer())};
    S.photos.push(np);await savePhoto(np);toast('已擷取畫格為照片');render()}}
- const sb=$('#sidecarBtn');if(sb)sb.onclick=()=>download(new Blob([JSON.stringify(
-  {app:'photolabs-photo-studio',version:1,name:p.name,settings:p.settings,rating:p.rating,flag:p.flag,
-   label:p.label,keywords:p.keywords,title:p.title,caption:p.caption,creator:p.creator,copyright:p.copyright},
-  null,2)],{type:'application/json'}),p.name.replace(/\.[^.]+$/,'')+'.photolabs.json');
- const si=$('#sidecarIn');if(si)si.onclick=()=>$('#sidecarFile').click();
- const sf=$('#sidecarFile');if(sf)sf.onchange=async()=>{const f=sf.files[0];if(!f)return;
-  const j=JSON.parse(await f.text());if(j.settings)p.settings=deepMerge(defaultSettings(),j.settings);
-  Object.assign(p,{rating:j.rating??p.rating,flag:j.flag??p.flag,label:j.label??p.label,
-   keywords:j.keywords||p.keywords,title:j.title??p.title,caption:j.caption??p.caption});
-  await savePhoto(p);toast('設定檔已套用');render()}}
+}
 /* HDR exposure fusion + panorama stitch (traditional algorithms) */
 async function addMergedPhoto(canvas,name,note){const blob=await new Promise(r=>canvas.toBlob(r,'image/jpeg',.95));
  const p={id:uid(),name,origName:name,folder:'（合成）',type:'photo',ext:'jpg',size:blob.size,
@@ -1000,7 +1028,7 @@ function renderDevelop(){const p=cur();
  <div class="row" style="margin-top:7px"><button data-navzoom="0.5">50%</button>
  <button data-navzoom="1">適合</button><button data-navzoom="2">200%</button>
  <span class="small" id="navZoom">${Math.round(S.zoom*100)}%</span></div></div>
- <h3>設定檔（Profile）</h3><div class="list">${Object.entries(PROFILES).map(([k,v])=>
+ <h3>描述檔（Profile）</h3><div class="list">${Object.entries(PROFILES).map(([k,v])=>
   `<div data-profile="${k}" class="${p&&p.settings.profile===k?'on':''}">${icon('palette')}<span>${v.name}</span></div>`).join('')}</div>
  <h3>預設集</h3><div class="list">${BUILTIN_PRESETS.concat(S.presets).map((pr,i)=>
   `<div data-preset="${i}">${icon('bookmark')}<span>${esc(pr.name)}${i>=BUILTIN_PRESETS.length?'（自訂）':''}</span></div>`).join('')}</div>
@@ -1032,6 +1060,7 @@ function renderDevelop(){const p=cur();
  if(!p){$('#panelAdjust').innerHTML='<div class="small">先匯入並選一張照片</div>';return}
  const st=p.settings;const ex=p.exif||{};
  $('#panelAdjust').innerHTML=`<div class="histWrap"><canvas id="hist"></canvas>
+ <div class="row"><label>診斷</label><span id="exDiag" class="small"></span></div>
  <div class="row"><label>原圖</label><span id="exSrc">${list.filter(x=>x.type==='photo').map(p=>`${p.w}×${p.h}${p.size?' · '+(p.size>=1048576?(p.size/1048576).toFixed(1)+' MB':Math.round(p.size/1024)+' KB'):''}`).join('、')}</span></div>
  <div class="qualityRow"><span class="qualityLabel">${icon('scan')}<span>畫質</span></span>
  <div class="qualitySeg" role="group" aria-label="預覽畫質">${QUALITIES.map(([n])=>
@@ -1106,7 +1135,7 @@ function renderDevelop(){const p=cur();
   $$('#panelAdjust [data-quality]').forEach(x=>{x.classList.toggle('on',x===b);
    x.setAttribute('aria-pressed',x===b?'true':'false')});
   updateStatus();renderDevelopCanvas()});
- $$('#panelTools [data-profile]').forEach(el=>el.onclick=()=>{pushHistory('設定檔');
+ $$('#panelTools [data-profile]').forEach(el=>el.onclick=()=>{pushHistory('描述檔');
   p.settings.profile=el.dataset.profile;savePhoto(p);render()});
  const allPresets=BUILTIN_PRESETS.concat(S.presets);
  $$('#panelTools [data-preset]').forEach(el=>el.onclick=()=>{pushHistory('套用預設集');
@@ -1324,7 +1353,8 @@ function openExport(presetFormat){const list=selected().length?selected():cur()?
  const dlg=$('#dlg');dlg.innerHTML=`<h3>匯出 ${list.length} 張</h3>
  <div class="row"><label>格式</label><select id="exFmt">
   ${['jpeg','png','webp','tiff'].map(f=>`<option ${presetFormat===f?'selected':''}>${f}</option>`).join('')}</select></div>
- <div class="row"><label>品質</label><input type="range" id="exQ" min="10" max="100" value="90"><span class="val">90</span></div>
+ <div class="row"><label>品質</label><input type="range" id="exQ" min="10" max="100" value="100"><span class="val">100</span></div>
+ <div class="row"><label>診斷</label><span id="exDiag" class="small"></span></div>
  <div class="row"><label>原圖</label><span id="exSrc">${list.filter(x=>x.type==='photo').map(p=>`${p.w}×${p.h}${p.size?' · '+(p.size>=1048576?(p.size/1048576).toFixed(1)+' MB':Math.round(p.size/1024)+' KB'):''}`).join('、')}</span></div>
  <div class="qualityRow"><span class="qualityLabel">${icon('scan')}<span>畫質</span></span>
  <div class="qualitySeg exQualitySeg" role="group" aria-label="匯出畫質">${EXPORT_QUALITIES.map(([n])=>
@@ -1336,7 +1366,6 @@ function openExport(presetFormat){const list=selected().length?selected():cur()?
   <option value="0">無</option><option value="0.35">螢幕</option><option value="0.6">列印</option></select></div>
  <div class="row"><label>浮水印文字</label><input id="exWm" placeholder="© Adi" style="flex:1"></div>
  <div class="row"><label>浮水印圖片</label><input type="file" id="exWmImg" accept="image/*"></div>
- <label class="small"><input type="checkbox" id="exMeta" checked> 附帶設定檔</label><br>
  <label class="small"><input type="checkbox" id="exShare"> 匯出後分享</label>
  <div class="row" style="margin-top:14px"><button id="exGo">${il('download','開始匯出')}</button>
  <button onclick="document.getElementById('dlg').close()">${il('x','取消')}</button></div>`;
@@ -1346,6 +1375,9 @@ function openExport(presetFormat){const list=selected().length?selected():cur()?
   const dims=list.filter(x=>x.type==='photo').map(p=>exportTargetSize(p.w||0,p.h||0,size));
   actualEl.textContent=dims.length===1?`實際 ${dims[0].w}×${dims[0].h}`
    :dims.length?`實際長邊 ${Math.min(...dims.map(d=>Math.max(d.w,d.h)))}–${Math.max(...dims.map(d=>Math.max(d.w,d.h)))}`:'';
+  const dg=$('#exDiag'),ph=list.filter(x=>x.type==='photo');
+  if(dg&&ph.length===1){const p0=ph[0];
+   dg.textContent=`原檔 ${p0.w}×${p0.h} · ${p0.size?(p0.size/1048576).toFixed(2)+' MB':''} · 渲染來源 ${p0._renderSource||'原檔'} · 輸出 ${dims[0].w}×${dims[0].h}${p0.pickerDownsized?' · 相簿給的是縮小圖':''}`}
   dlg.dataset.exQuality=exQuality};
  const setQuality=n=>{exQuality=n;
   $$('#dlg [data-exquality]').forEach(x=>{const on=x.dataset.exquality===n;
@@ -1360,7 +1392,7 @@ function openExport(presetFormat){const list=selected().length?selected():cur()?
  $('#exQ').oninput=e=>e.target.nextElementSibling.textContent=e.target.value;
  $('#exGo').onclick=async()=>{const fmt=$('#exFmt').value,q=+$('#exQ').value/100,
    size=Math.max(0,Math.round(+$('#exSize').value||0)),sharp=+$('#exSharp').value,wm=$('#exWm').value,
-   wmFile=$('#exWmImg').files[0],withMeta=$('#exMeta').checked,share=$('#exShare').checked;
+   wmFile=$('#exWmImg').files[0],share=$('#exShare').checked;
   dlg.close();toast('匯出中…');const shareFiles=[],doneDims=[];
   for(const p of list.filter(x=>x.type==='photo')){
    const full=await renderPhoto(p,Math.max(p.w||0,p.h||0)||8000,null,false,false,true);
@@ -1381,9 +1413,6 @@ function openExport(presetFormat){const list=selected().length?selected():cur()?
    else blob=await new Promise(r=>c.toBlob(r,'image/'+fmt,q));
    if(share&&navigator.canShare)shareFiles.push(new File([blob],base+'-photolabs.'+ext,{type:blob.type}));
    else download(blob,base+'-photolabs.'+ext);
-   if(withMeta)download(new Blob([JSON.stringify({app:'photolabs-photo-studio',name:p.name,
-     title:p.title,caption:p.caption,creator:p.creator,copyright:p.copyright,keywords:p.keywords,
-     rating:p.rating,settings:p.settings},null,2)],{type:'application/json'}),base+'.photolabs.json');
    await new Promise(r=>setTimeout(r,250))}
   if(shareFiles.length&&navigator.canShare?.({files:shareFiles}))
    try{await navigator.share({files:shareFiles})}catch(e){}
@@ -1428,7 +1457,7 @@ function makeCollapsible(aside){if(!aside)return;
   nodes.forEach(x=>body.appendChild(x));
   const paint=()=>{const c=collapsedPanels.has(key);sec.classList.toggle('collapsed',c);
    const title=key.slice(aside.id.length+1);
-   const PANEL_ICONS={'目錄':'database','資料夾':'folder','收藏集':'folder-heart','關鍵字':'tags','匯入設定':'image-plus','中繼資料':'info','影片':'video','EXIF / 檔案':'camera','導覽器':'compass','設定檔（Profile）':'palette','預設集':'bookmark','快照':'camera','歷史紀錄':'history','基本':'sun','色調曲線':'spline','HSL / 彩色混合器':'palette','色彩分級':'blend','細節':'scan','鏡頭校正':'aperture','變形 / 直立':'move','效果':'circle-dot','校準':'sliders-horizontal','裁切':'crop','遮色片（傳統工具）':'layers','修復點':'bandage','軟打樣':'printer','列印':'printer','網頁藝廊':'globe','發佈收藏集':'share-2'};
+   const PANEL_ICONS={'目錄':'database','資料夾':'folder','收藏集':'folder-heart','關鍵字':'tags','匯入設定':'image-plus','中繼資料':'info','影片':'video','EXIF / 檔案':'camera','導覽器':'compass','描述檔（Profile）':'palette','預設集':'bookmark','快照':'camera','歷史紀錄':'history','基本':'sun','色調曲線':'spline','HSL / 彩色混合器':'palette','色彩分級':'blend','細節':'scan','鏡頭校正':'aperture','變形 / 直立':'move','效果':'circle-dot','校準':'sliders-horizontal','裁切':'crop','遮色片（傳統工具）':'layers','修復點':'bandage','軟打樣':'printer','列印':'printer','網頁藝廊':'globe','發佈收藏集':'share-2'};
    h.innerHTML=`<span class="tri">${icon(c?'chevron-right':'chevron-down')}</span>${icon(PANEL_ICONS[title]||'sliders-horizontal')}<span>${esc(title)}</span>`};
   h.classList.add('panel-head');paint();
   h.onclick=()=>{collapsedPanels.has(key)?collapsedPanels.delete(key):collapsedPanels.add(key);paint()}})}
