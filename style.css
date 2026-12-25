@@ -280,3 +280,7 @@ dialog::backdrop{background:#000a}
  background:#242424;padding:9px 2px;font-size:12.5px;min-height:40px}
 .qualitySeg button:last-child{border-right:none}
 .qualitySeg button.on{background:#565656;color:#fff;font-weight:600}
+
+.exQualitySeg{flex-wrap:wrap}
+.exQualitySeg button{flex:1 1 22%;min-width:44px;min-height:44px}
+dialog .qualityRow{margin:2px 0}

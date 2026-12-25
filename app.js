@@ -42,6 +42,14 @@ const BUILTIN_PRESETS=[
 /* Preview quality: real proxy long edge rendered from original data.
    4K = full original resolution (never an upscaled small proxy). */
 const QUALITIES=[['360p',360],['720p',720],['1080p',1080],['2K',2048],['4K',0]];
+/* Export quality: real long-edge resize from the full-res render.
+   原圖 = 0 (no resize); 4K = 3840 cap; never upscale past original. */
+const EXPORT_QUALITIES=[['原圖',0],['360p',360],['720p',720],['1080p',1080],['2K',2048],['4K',3840]];
+function exportTargetSize(w,h,longEdge){const m=Math.max(w,h);
+ if(!longEdge||longEdge>=m)return{w,h};
+ const sc=longEdge/m;return{w:Math.max(1,Math.round(w*sc)),h:Math.max(1,Math.round(h*sc))}}
+function loadExportQuality(){try{const q=localStorage.getItem('photolabs-export-quality');
+ return EXPORT_QUALITIES.some(([n])=>n===q)?q:'原圖'}catch(e){return '原圖'}}
 function loadQuality(){try{const q=localStorage.getItem('photolabs-quality');
  return QUALITIES.some(([n])=>n===q)?q:'1080p'}catch(e){return '1080p'}}
 const qualityPx=()=>{const q=QUALITIES.find(([n])=>n===S.previewQuality);
@@ -124,6 +132,16 @@ let _pica=null;
 function picaInst(){if(_pica)return _pica;
  try{if(window.pica)_pica=window.pica({features:['wasm','js']})}catch(e){_pica=null}
  return _pica}
+async function resizeCanvasPica(src,longEdge){
+ const t=exportTargetSize(src.width,src.height,longEdge);
+ if(t.w===src.width&&t.h===src.height)return src;
+ const c=document.createElement('canvas');c.width=t.w;c.height=t.h;
+ const pi=picaInst();
+ if(pi){try{await pi.resize(src,c,{filter:'lanczos3',unsharpAmount:60,unsharpRadius:.6,unsharpThreshold:2});
+   c._resampler='pica-lanczos3';return c}
+  catch(e){window.__picaFallback=String(e&&e.message||e)}}
+ c.getContext('2d',{willReadFrequently:true}).drawImage(src,0,0,t.w,t.h);
+ c._resampler='canvas';return c}
 async function decodeToCanvas(blob,maxDim=2048){
  const drawScaled=async(src,sw,sh)=>{const sc=Math.min(1,maxDim/Math.max(sw,sh));
   const c=document.createElement('canvas');
@@ -155,7 +173,7 @@ function canvasSampleMax(c){try{const d=c.getContext('2d',{willReadFrequently:tr
 async function sha256(buf){const h=await crypto.subtle.digest('SHA-256',buf);
  return[...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join('')}
 let importSeq=0;
-async function importFiles(files){let added=0,skipped=0,failed=[];
+async function importFiles(files){let added=0,skipped=0,failed=[],lastDims='';
  for(const file of files){try{const ext=extOf(file.name),isVideo=file.type.startsWith('video/');
   const buf=await file.arrayBuffer(),hash=await sha256(buf);
   if(S.importOpts.skipDup&&S.photos.some(p=>p.hash===hash)){skipped++;continue}
@@ -185,25 +203,27 @@ async function importFiles(files){let added=0,skipped=0,failed=[];
    lat:exif.lat??null,lon:exif.lon??null,virtualOf:null,trim:{start:0,end:0}};
   if(isVideo){const v=document.createElement('video');v.src=URL.createObjectURL(file);await new Promise(r=>v.onloadedmetadata=r);
    p.w=v.videoWidth;p.h=v.videoHeight;p.duration=v.duration;p.trim.end=v.duration;URL.revokeObjectURL(v.src)}
-  S.photos.push(p);await savePhoto(p);added++}
+  S.photos.push(p);await savePhoto(p);added++;lastDims=w&&h?`原圖 ${w}×${h}`:''}
  catch(e){failed.push(file.name+'：'+e.message)}}
- if(added&&!cur()){S.current=S.photos[S.photos.length-1].id;S.sel=new Set([S.current])}
- toast(`匯入 ${added} 張${skipped?`，略過重複 ${skipped}`:''}${failed.length?'，失敗 '+failed.length+'：'+failed[0]:''}`);
+ if(added){S.current=S.photos[S.photos.length-1].id;S.sel=new Set([S.current])}
+ toast(`匯入 ${added} 張${added===1&&lastDims?'，'+lastDims:''}${skipped?`，略過重複 ${skipped}`:''}${failed.length?'，失敗 '+failed.length+'：'+failed[0]:''}`);
  render()}
 function deepMerge(t,s){for(const k in s){if(s[k]&&typeof s[k]==='object'&&!Array.isArray(s[k])&&t[k])deepMerge(t[k],s[k]);else t[k]=s[k]}return t}
 
 /* ---------- image pipeline (traditional signal processing, no AI) ---------- */
 const bmpCache=new Map();
-async function getBitmap(p,needFull=false,maxDim=0){
+async function getBitmap(p,needFull=false,maxDim=0,preferOriginal=false){
  const cap=maxDim||(needFull?8000:2048);
- const key=p.id+':'+cap;
+ const key=p.id+':'+cap+(preferOriginal?':orig':'');
  if(bmpCache.has(key))return bmpCache.get(key);
  let best=null,lastErr=null;
  const origLong=Math.max(p.w||0,p.h||0);
  const want=Math.min(cap,origLong||cap);
  // Above the stored 2048 preview, decode the original file directly so
  // 2K/4K previews are real pixels, never an upscaled small proxy.
- const sources=cap>2048?[p.blob,p.preview]:[p.preview,p.blob];
+ // Export always renders from the original file blob in IndexedDB,
+ // never from the 2048 preview or the 320 thumbnail.
+ const sources=(preferOriginal||cap>2048)?[p.blob,p.preview]:[p.preview,p.blob];
  for(const src of sources){if(!src)continue;
   try{const c=await decodeToCanvas(src,cap);
    if(canvasSampleMax(c)>2){best=c;
@@ -436,8 +456,8 @@ async function renderDragFast(p,maxDim){
  const d=_dragBase;d.out.data.set(d.base);
  applySettings(d.out.data,d.w,d.h,st,false,true);
  d.ctx.putImageData(d.out,0,0);return d.canvas}
-async function renderPhoto(p,maxDim=1600,settingsOverride=null,before=false,fast=false){
- const bmp=await getBitmap(p,maxDim>2048,maxDim),st=settingsOverride||p.settings;
+async function renderPhoto(p,maxDim=1600,settingsOverride=null,before=false,fast=false,forExport=false){
+ const bmp=await getBitmap(p,maxDim>2048,maxDim,forExport),st=settingsOverride||p.settings;
  const cr=before?defaultSettings().crop:st.crop;
  let w=Math.round(bmp.width*cr.w),h=Math.round(bmp.height*cr.h);
  const s=Math.min(1,maxDim/Math.max(w,h));w=Math.max(1,Math.round(w*s));h=Math.max(1,Math.round(h*s));
@@ -1012,6 +1032,7 @@ function renderDevelop(){const p=cur();
  if(!p){$('#panelAdjust').innerHTML='<div class="small">先匯入並選一張照片</div>';return}
  const st=p.settings;const ex=p.exif||{};
  $('#panelAdjust').innerHTML=`<div class="histWrap"><canvas id="hist"></canvas>
+ <div class="row"><label>原圖</label><span id="exSrc">${list.filter(x=>x.type==='photo').map(p=>`${p.w}×${p.h}${p.size?' · '+(p.size>=1048576?(p.size/1048576).toFixed(1)+' MB':Math.round(p.size/1024)+' KB'):''}`).join('、')}</span></div>
  <div class="qualityRow"><span class="qualityLabel">${icon('scan')}<span>畫質</span></span>
  <div class="qualitySeg" role="group" aria-label="預覽畫質">${QUALITIES.map(([n])=>
   `<button data-quality="${n}" class="${S.previewQuality===n?'on':''}" aria-pressed="${S.previewQuality===n}">${n}</button>`).join('')}</div></div>
@@ -1299,12 +1320,18 @@ function renderWeb(){const list=selected().length?selected():filteredPhotos();
 /* ---------- Export dialog ---------- */
 function openExport(presetFormat){const list=selected().length?selected():cur()?[cur()]:[];
  if(!list.length)return toast('先選照片');
+ let exQuality=loadExportQuality();
  const dlg=$('#dlg');dlg.innerHTML=`<h3>匯出 ${list.length} 張</h3>
  <div class="row"><label>格式</label><select id="exFmt">
   ${['jpeg','png','webp','tiff'].map(f=>`<option ${presetFormat===f?'selected':''}>${f}</option>`).join('')}</select></div>
  <div class="row"><label>品質</label><input type="range" id="exQ" min="10" max="100" value="90"><span class="val">90</span></div>
- <div class="row"><label>長邊像素</label><input type="number" id="exSize" value="0" style="width:110px">
-  <span class="small">0 = 原始尺寸</span></div>
+ <div class="row"><label>原圖</label><span id="exSrc">${list.filter(x=>x.type==='photo').map(p=>`${p.w}×${p.h}${p.size?' · '+(p.size>=1048576?(p.size/1048576).toFixed(1)+' MB':Math.round(p.size/1024)+' KB'):''}`).join('、')}</span></div>
+ <div class="qualityRow"><span class="qualityLabel">${icon('scan')}<span>畫質</span></span>
+ <div class="qualitySeg exQualitySeg" role="group" aria-label="匯出畫質">${EXPORT_QUALITIES.map(([n])=>
+  `<button data-exquality="${n}" class="${exQuality===n?'on':''}" aria-pressed="${exQuality===n}">${n}</button>`).join('')}
+  <button data-exquality="自訂" aria-pressed="false">自訂</button></div></div>
+ <div class="row"><label>長邊像素</label><input type="number" id="exSize" min="0" step="1" style="width:110px">
+  <span class="small" id="exActual"></span></div>
  <div class="row"><label>輸出銳利化</label><select id="exSharp">
   <option value="0">無</option><option value="0.35">螢幕</option><option value="0.6">列印</option></select></div>
  <div class="row"><label>浮水印文字</label><input id="exWm" placeholder="© Adi" style="flex:1"></div>
@@ -1314,13 +1341,31 @@ function openExport(presetFormat){const list=selected().length?selected():cur()?
  <div class="row" style="margin-top:14px"><button id="exGo">${il('download','開始匯出')}</button>
  <button onclick="document.getElementById('dlg').close()">${il('x','取消')}</button></div>`;
  dlg.showModal();
+ const sizeInput=$('#exSize'),actualEl=$('#exActual');
+ const syncActual=()=>{const size=Math.max(0,Math.round(+sizeInput.value||0));
+  const dims=list.filter(x=>x.type==='photo').map(p=>exportTargetSize(p.w||0,p.h||0,size));
+  actualEl.textContent=dims.length===1?`實際 ${dims[0].w}×${dims[0].h}`
+   :dims.length?`實際長邊 ${Math.min(...dims.map(d=>Math.max(d.w,d.h)))}–${Math.max(...dims.map(d=>Math.max(d.w,d.h)))}`:'';
+  dlg.dataset.exQuality=exQuality};
+ const setQuality=n=>{exQuality=n;
+  $$('#dlg [data-exquality]').forEach(x=>{const on=x.dataset.exquality===n;
+   x.classList.toggle('on',on);x.setAttribute('aria-pressed',on?'true':'false')});
+  if(n!=='自訂'){sizeInput.value=EXPORT_QUALITIES.find(([q])=>q===n)[1];
+   try{localStorage.setItem('photolabs-export-quality',n)}catch(e){}}
+  syncActual()};
+ $$('#dlg [data-exquality]').forEach(b=>b.onclick=()=>{setQuality(b.dataset.exquality);
+  if(b.dataset.exquality==='自訂')sizeInput.focus()});
+ sizeInput.oninput=()=>{if(exQuality!=='自訂')setQuality('自訂');else syncActual()};
+ setQuality(exQuality);
  $('#exQ').oninput=e=>e.target.nextElementSibling.textContent=e.target.value;
  $('#exGo').onclick=async()=>{const fmt=$('#exFmt').value,q=+$('#exQ').value/100,
-   size=+$('#exSize').value,sharp=+$('#exSharp').value,wm=$('#exWm').value,
+   size=Math.max(0,Math.round(+$('#exSize').value||0)),sharp=+$('#exSharp').value,wm=$('#exWm').value,
    wmFile=$('#exWmImg').files[0],withMeta=$('#exMeta').checked,share=$('#exShare').checked;
-  dlg.close();toast('匯出中…');const shareFiles=[];
+  dlg.close();toast('匯出中…');const shareFiles=[],doneDims=[];
   for(const p of list.filter(x=>x.type==='photo')){
-   let c=await renderPhoto(p,size>0?size:Math.max(p.w||0,p.h||0)||8000);
+   const full=await renderPhoto(p,Math.max(p.w||0,p.h||0)||8000,null,false,false,true);
+   let c=await resizeCanvasPica(full,size);
+   doneDims.push(`${c.width}×${c.height}`);
    if(sharp){const id=c.getContext('2d').getImageData(0,0,c.width,c.height);
     unsharp(id.data,c.width,c.height,sharp,0);c.getContext('2d').putImageData(id,0,0)}
    const ctx=c.getContext('2d');
@@ -1342,7 +1387,7 @@ function openExport(presetFormat){const list=selected().length?selected():cur()?
    await new Promise(r=>setTimeout(r,250))}
   if(shareFiles.length&&navigator.canShare?.({files:shareFiles}))
    try{await navigator.share({files:shareFiles})}catch(e){}
-  toast('匯出完成')}}
+  toast('匯出完成 '+doneDims.join('、'))}}
 /* ---------- Catalog dialog: sync package (no cloud; B2 paused per Adi) ---------- */
 function openCatalog(){const dlg=$('#dlg');dlg.innerHTML=`<h3>目錄</h3>
  <div class="row"><button id="catExport">${il('archive','匯出目錄封裝')}</button></div>
@@ -1450,7 +1495,7 @@ let resizeTimer=null;
 addEventListener('resize',()=>{positionOverlay();clearTimeout(resizeTimer);
  resizeTimer=setTimeout(()=>{if(S.module==='develop'){drawCurve();renderDevelopCanvas()}},200)});
 if('serviceWorker'in navigator&&location.protocol.startsWith('http'))
- navigator.serviceWorker.register('sw.js?v=9',{updateViaCache:'none'}).catch(()=>{});
+ navigator.serviceWorker.register('sw.js?v=10',{updateViaCache:'none'}).catch(()=>{});
 function bootDone(){window.__photolabsBooted=true;const b=$('#boot');if(b){if(b.remove)b.remove();else if(b.style)b.style.display='none'}}
 try{render();bootDone()}catch(e){if(window.bootError)bootError(e.message);throw e}
 Promise.race([loadCatalog(),new Promise((_,rej)=>setTimeout(()=>rej(new Error('目錄開啟逾時')),5000))])
