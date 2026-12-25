@@ -168,7 +168,7 @@ function hsl2rgb(h,s,l){h=((h%360)+360)%360;const c=(1-Math.abs(2*l-1))*s,x=c*(1
  else if(h<240)[r,g,b]=[0,x,c];else if(h<300)[r,g,b]=[x,0,c];else[r,g,b]=[c,0,x];
  return[(r+m)*255,(g+m)*255,(b+m)*255]}
 const HUE_CENTERS={red:0,orange:30,yellow:60,green:120,aqua:180,blue:240,purple:285,magenta:320};
-function applySettings(data,w,h,st,localOnly){
+function applySettings(data,w,h,st,localOnly,fast=false){
  const prof=PROFILES[st.profile]?.s||{};const eff=structuredClone(st);
  if(!localOnly)for(const k of['temp','tint','exposure','contrast','highlights','shadows','whites','blacks','texture','clarity','dehaze','vibrance','saturation'])
   eff[k]=(eff[k]||0)+(prof[k]||0);
@@ -177,51 +177,68 @@ function applySettings(data,w,h,st,localOnly){
  const exp=Math.pow(2,eff.exposure),con=1+eff.contrast/100;
  const tR=1+eff.temp/100*.35,tB=1-eff.temp/100*.35,tG=1-eff.tint/100*.18;
  const cal=eff.calib;
+ // precomputed LUTs (avoid per-pixel pow / paramCurve / zone allocation)
+ const toneLUT=new Float32Array(1024);
+ for(let i=0;i<1024;i++){const ln=i/1023;
+  toneLUT[i]=1+(eff.highlights/100)*.45*ln*ln+(eff.shadows/100)*.55*(1-ln)*(1-ln)
+   +(eff.whites/100)*.3*ln*ln*ln*ln-(eff.blacks/100)*.3*(1-ln)*(1-ln)*(1-ln)*(1-ln)
+   +(eff.dehaze/100)*.18*(ln-.5)}
+ const paramLUT=new Uint8ClampedArray(256);
+ for(let i=0;i<256;i++)paramLUT[i]=paramCurve(i,eff.curve.param);
+ const finalR=new Uint8ClampedArray(256),finalG=new Uint8ClampedArray(256),finalB=new Uint8ClampedArray(256);
+ for(let i=0;i<256;i++){const q=paramLUT[i];finalR[i]=lutR[lutRGB[q]];finalG[i]=lutG[lutRGB[q]];finalB[i]=lutB[lutRGB[q]]}
+ const bal=eff.grade.balance/100;
+ const zoneDefs=[[eff.grade.shadows,0],[eff.grade.midtones,1],[eff.grade.highlights,2]]
+  .filter(([z])=>z.s||z.l)
+  .map(([z,kind])=>({z,kind,rgb:hsl2rgb(z.h,clamp(z.s/100,0,1),.5),
+    aScale:clamp(Math.abs(z.s)/100,0,1)*.5,lScale:z.l/100*.3}));
+ const hslActive=HSL8.filter(n=>{const m=eff.hsl[n];return m.h||m.s||m.l})
+  .map(n=>({m:eff.hsl[n],center:HUE_CENTERS[n]}));
+ const calActive=cal.redH||cal.redS||cal.greenH||cal.greenS||cal.blueH||cal.blueS;
+ const calShifts=[[0,cal.redH,cal.redS],[120,cal.greenH,cal.greenS],[240,cal.blueH,cal.blueS]];
+ const needHSL=calActive||hslActive.length||eff.vibrance||eff.saturation;
  for(let i=0;i<data.length;i+=4){let r=data[i],g=data[i+1],b=data[i+2];
   r*=tR*exp;g*=tG*exp;b*=tB*exp;
-  let lum=.2126*r+.7152*g+.0722*b;const ln=clamp(lum/255,0,1);
-  const tone=1+(eff.highlights/100)*.45*Math.pow(ln,2)+(eff.shadows/100)*.55*Math.pow(1-ln,2)
-    +(eff.whites/100)*.3*Math.pow(ln,4)-(eff.blacks/100)*.3*Math.pow(1-ln,4)
-    +(eff.dehaze/100)*.18*(ln-.5);
+  let lum=.2126*r+.7152*g+.0722*b;
+  const tone=toneLUT[clamp(Math.round(lum/255*1023),0,1023)];
   r*=tone;g*=tone;b*=tone;
   r=(r-128)*con+128;g=(g-128)*con+128;b=(b-128)*con+128;
   if(fade){r=r*.86+34;g=g*.86+30;b=b*.86+24}
-  // calibration primaries (hue/sat shifts by dominant channel) + shadow tint
-  let[hue,sat,li]=rgb2hsl(clamp(r,0,255),clamp(g,0,255),clamp(b,0,255));
-  if(sat>.02){const shifts=[[0,cal.redH,cal.redS],[120,cal.greenH,cal.greenS],[240,cal.blueH,cal.blueS]];
-   for(const[c,hh,ss]of shifts){let d=Math.abs(hue-c);d=Math.min(d,360-d);const wgt=Math.max(0,1-d/90);
-    hue+=hh*.3*wgt;sat=clamp(sat*(1+ss/100*wgt),0,1)}}
-  // HSL mixer
-  if(sat>.02)for(const name of HSL8){const m=eff.hsl[name];if(!m.h&&!m.s&&!m.l)continue;
-   let d=Math.abs(hue-HUE_CENTERS[name]);d=Math.min(d,360-d);const wgt=Math.max(0,1-d/55);
-   hue+=m.h*.5*wgt;sat=clamp(sat*(1+m.s/100*wgt),0,1);li=clamp(li+m.l/100*.25*wgt,0,1)}
-  const vib=1+(eff.vibrance/100)*(1-sat),satF=(1+eff.saturation/100)*vib;
-  sat=clamp(sat*satF,0,1);
-  [r,g,b]=hsl2rgb(hue,sat,li);
-  // color grading
-  const ln2=clamp((.2126*r+.7152*g+.0722*b)/255,0,1),bal=eff.grade.balance/100;
-  const zones=[[eff.grade.shadows,Math.pow(1-ln2,2)*(1-bal*.5)],[eff.grade.midtones,1-Math.abs(ln2-.5)*2],
-               [eff.grade.highlights,Math.pow(ln2,2)*(1+bal*.5)]];
-  for(const[z,wgt]of zones){if(!z.s&&!z.l)continue;const[gr,gg,gb]=hsl2rgb(z.h,clamp(z.s/100,0,1),.5);
-   const a=wgt*clamp(Math.abs(z.s)/100,0,1)*.5;r=lerp(r,gr,a*(r/255+.3));g=lerp(g,gg,a*(g/255+.3));b=lerp(b,gb,a*(b/255+.3));
-   const lf=1+z.l/100*.3*wgt;r*=lf;g*=lf;b*=lf}
-  if(cal.shadowTint){const a=Math.pow(1-ln2,2)*cal.shadowTint/100*.25;r+=a*60;b-=a*60}
-  r=paramCurve(clamp(r,0,255),eff.curve.param);g=paramCurve(clamp(g,0,255),eff.curve.param);b=paramCurve(clamp(b,0,255),eff.curve.param);
-  data[i]=lutR[lutRGB[clamp(Math.round(r),0,255)]];
-  data[i+1]=lutG[lutRGB[clamp(Math.round(g),0,255)]];
-  data[i+2]=lutB[lutRGB[clamp(Math.round(b),0,255)]]}
+  if(needHSL){
+   let[hue,sat,li]=rgb2hsl(clamp(r,0,255),clamp(g,0,255),clamp(b,0,255));
+   if(sat>.02&&calActive)for(const[c,hh,ss]of calShifts){
+    let d=Math.abs(hue-c);d=Math.min(d,360-d);const wgt=Math.max(0,1-d/90);
+    hue+=hh*.3*wgt;sat=clamp(sat*(1+ss/100*wgt),0,1)}
+   if(sat>.02)for(const{m,center}of hslActive){
+    let d=Math.abs(hue-center);d=Math.min(d,360-d);const wgt=Math.max(0,1-d/55);
+    hue+=m.h*.5*wgt;sat=clamp(sat*(1+m.s/100*wgt),0,1);li=clamp(li+m.l/100*.25*wgt,0,1)}
+   const vib=1+(eff.vibrance/100)*(1-sat),satF=(1+eff.saturation/100)*vib;
+   sat=clamp(sat*satF,0,1);
+   [r,g,b]=hsl2rgb(hue,sat,li)}
+  // color grading (precomputed zone colors)
+  if(zoneDefs.length||cal.shadowTint){
+   const ln2=clamp((.2126*r+.7152*g+.0722*b)/255,0,1);
+   for(const{kind,rgb,aScale,lScale}of zoneDefs){
+    const wgt=kind===0?(1-ln2)*(1-ln2)*(1-bal*.5):kind===1?1-Math.abs(ln2-.5)*2:ln2*ln2*(1+bal*.5);
+    const a=wgt*aScale;
+    r=lerp(r,rgb[0],a*(r/255+.3));g=lerp(g,rgb[1],a*(g/255+.3));b=lerp(b,rgb[2],a*(b/255+.3));
+    const lf=1+lScale*wgt;r*=lf;g*=lf;b*=lf}
+   if(cal.shadowTint){const a=(1-ln2)*(1-ln2)*cal.shadowTint/100*.25;r+=a*60;b-=a*60}}
+  data[i]=finalR[clamp(Math.round(r),0,255)];
+  data[i+1]=finalG[clamp(Math.round(g),0,255)];
+  data[i+2]=finalB[clamp(Math.round(b),0,255)]}
  // clarity/texture: unsharp on luminance (traditional)
  const sharpAmt=eff.clarity/100*.8+eff.texture/100*.5+eff.detail.sharpen/100*.9;
- if(sharpAmt!==0)unsharp(data,w,h,sharpAmt,eff.detail.masking/100);
- if(eff.detail.nrLum>0||eff.detail.nrColor>0)denoise(data,w,h,eff.detail.nrLum/100,eff.detail.nrColor/100);
+ if(sharpAmt!==0&&!fast)unsharp(data,w,h,sharpAmt,eff.detail.masking/100);
+ if((eff.detail.nrLum>0||eff.detail.nrColor>0)&&!fast)denoise(data,w,h,eff.detail.nrLum/100,eff.detail.nrColor/100);
  // vignette + grain
  const vg=eff.effects.vignette/100,gr=eff.effects.grain/100;
- if(vg||gr){const cx=w/2,cy=h/2,maxD=Math.hypot(cx,cy)*(1.15-eff.effects.midpoint/100*.5);
+ if(vg||(gr&&!fast)){const cx=w/2,cy=h/2,maxD=Math.hypot(cx,cy)*(1.15-eff.effects.midpoint/100*.5);
   let seed=12345;const rnd=()=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff};
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4;
    if(vg){const d=Math.hypot(x-cx,y-cy)/maxD;const f=1+vg*Math.pow(clamp(d,0,1.4),2.2)*(eff.effects.feather/50);
     data[i]*=f;data[i+1]*=f;data[i+2]*=f}
-   if(gr){const n=(rnd()-.5)*gr*70*(0.5+eff.effects.roughness/100);data[i]+=n;data[i+1]+=n;data[i+2]+=n}}}
+   if(gr&&!fast){const n=(rnd()-.5)*gr*70*(0.5+eff.effects.roughness/100);data[i]+=n;data[i+1]+=n;data[i+2]+=n}}}
  if(eff.softProof){const pw=eff.proofPaper/100,gam=eff.proofGamut/100;
   for(let i=0;i<data.length;i+=4){let[hue,sat,li]=rgb2hsl(data[i],data[i+1],data[i+2]);
    sat=clamp(sat*(1-gam*.45),0,1);li=clamp(li*(1-pw*.12)+pw*.05,0,1);
@@ -302,7 +319,7 @@ function maskAlpha(mask,w,h,baseData){const a=new Float32Array(w*h);
   combine(arr,comp.mode||'add')}
  if(mask.invert)for(let i=0;i<a.length;i++)a[i]=1-a[i];
  return a}
-async function renderPhoto(p,maxDim=1600,settingsOverride=null,before=false){
+async function renderPhoto(p,maxDim=1600,settingsOverride=null,before=false,fast=false){
  const bmp=await getBitmap(p),st=settingsOverride||p.settings;
  const cr=before?defaultSettings().crop:st.crop;
  let w=Math.round(bmp.width*cr.w),h=Math.round(bmp.height*cr.h);
@@ -311,7 +328,7 @@ async function renderPhoto(p,maxDim=1600,settingsOverride=null,before=false){
  ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);
  drawTransformed(ctx,bmp,w,h,before?defaultSettings():st);
  if(before)return c;
- const id=ctx.getImageData(0,0,w,h);applySettings(id.data,w,h,st,false);ctx.putImageData(id,0,0);
+ const id=ctx.getImageData(0,0,w,h);applySettings(id.data,w,h,st,false,fast);ctx.putImageData(id,0,0);
  // masks: local adjustments composited
  for(const mask of st.masks){if(!mask.components.length)continue;
   const base=ctx.getImageData(0,0,w,h);
@@ -320,7 +337,7 @@ async function renderPhoto(p,maxDim=1600,settingsOverride=null,before=false){
   const localSt=structuredClone(st);Object.assign(localSt,mask.adj);
   localSt.masks=[];localSt.spots=[];localSt.redeyes=[];
   applySettings(adj,w,h,{...defaultSettings(),...mask.adj,curve:st.curve,hsl:st.hsl,grade:st.grade,
-    detail:st.detail,effects:defaultSettings().effects,calib:st.calib},true);
+    detail:st.detail,effects:defaultSettings().effects,calib:st.calib},true,fast);
   const out=ctx.createImageData(w,h);
   for(let i=0;i<w*h;i++){const a=alpha[i];
    for(let ch=0;ch<3;ch++)out.data[i*4+ch]=lerp(base.data[i*4+ch],adj[i*4+ch],a);
@@ -342,13 +359,16 @@ async function renderPhoto(p,maxDim=1600,settingsOverride=null,before=false){
    if(R>G*1.25&&R>B*1.25){const v=(G+B)/2;id2.data[i]=v*.75;id2.data[i+1]=v*.8;id2.data[i+2]=v*.8}}
   ctx.putImageData(id2,0,0)}
  return c}
-function drawHistogram(canvas,imgCanvas){const ctx=canvas.getContext('2d'),w=canvas.width=canvas.clientWidth*2,h=canvas.height=180;
+const histBins=[new Float32Array(256),new Float32Array(256),new Float32Array(256)];
+let lastHistAt=0;
+function drawHistogram(canvas,imgCanvas,force=false){
+ const now=performance.now();if(!force&&now-lastHistAt<280)return;lastHistAt=now;
+ const ctx=canvas.getContext('2d'),w=canvas.width=canvas.clientWidth*2,h=canvas.height=180;
  ctx.fillStyle='#1c1c1c';ctx.fillRect(0,0,w,h);if(!imgCanvas)return;
- const t=document.createElement('canvas');t.width=160;t.height=Math.max(1,Math.round(160*imgCanvas.height/imgCanvas.width));
- t.getContext('2d').drawImage(imgCanvas,0,0,t.width,t.height);
- const d=t.getContext('2d').getImageData(0,0,t.width,t.height).data;
- const bins=[new Float32Array(256),new Float32Array(256),new Float32Array(256)];let clipLo=0,clipHi=0;
- for(let i=0;i<d.length;i+=4){for(let c=0;c<3;c++)bins[c][d[i+c]]++;
+ const d=imgCanvas.getContext('2d').getImageData(0,0,imgCanvas.width,imgCanvas.height).data;
+ const bins=histBins;bins.forEach(b=>b.fill(0));let clipLo=0,clipHi=0,sampled=0;
+ const stride=Math.max(4,Math.floor(d.length/4/24000)*4);
+ for(let i=0;i<d.length;i+=stride){for(let c=0;c<3;c++)bins[c][d[i+c]]++;sampled++;
   if(d[i]<3&&d[i+1]<3&&d[i+2]<3)clipLo++;if(d[i]>252&&d[i+1]>252&&d[i+2]>252)clipHi++}
  const max=Math.max(...bins.map(b=>Math.max(...b)));
  ['rgba(224,85,85,.75)','rgba(111,206,98,.65)','rgba(91,155,232,.75)'].forEach((col,c)=>{
@@ -356,8 +376,8 @@ function drawHistogram(canvas,imgCanvas){const ctx=canvas.getContext('2d'),w=can
   for(let x=0;x<256;x++)ctx.lineTo(x/255*w,h-Math.sqrt(bins[c][x]/max)*(h-14));
   ctx.lineTo(w,h);ctx.fill()});
  ctx.fillStyle='#d6d6d6';ctx.font='20px sans-serif';
- if(clipLo>d.length/4*.005)ctx.fillText('暗部裁切',8,24);
- if(clipHi>d.length/4*.005)ctx.fillText('亮部裁切',w-110,24)}
+ if(clipLo>sampled*.005)ctx.fillText('暗部裁切',8,24);
+ if(clipHi>sampled*.005)ctx.fillText('亮部裁切',w-110,24)}
 /* ---------- export encoders: TIFF + PDF (own writers) ---------- */
 function encodeTIFF(canvas){const w=canvas.width,h=canvas.height;
  const d=canvas.getContext('2d').getImageData(0,0,w,h).data;
@@ -406,12 +426,21 @@ function slider(label,get,set,min,max,step=1,fmt=v=>Math.round(v)){const id='s'+
  <script>document.getElementById('${id}').oninput=e=>{const v=parseFloat(e.target.value);
  document.getElementById('${id}v').textContent=(${fmt.toString()})(v);(${set.toString()})(v)}<\/script>`}
 // sliders built via DOM instead (scripts in innerHTML don't run):
+let saveTimer=null,pendingSave=null;
+function savePhotoDebounced(p){pendingSave=p;clearTimeout(saveTimer);
+ saveTimer=setTimeout(()=>{if(pendingSave)savePhoto(pendingSave);pendingSave=null},700)}
+function flushSave(){clearTimeout(saveTimer);if(pendingSave){savePhoto(pendingSave);pendingSave=null}}
+addEventListener('visibilitychange',()=>{if(document.hidden)flushSave()});
 function bindSliders(root){root.querySelectorAll('input[type=range][data-bind]').forEach(inp=>{
  const val=inp.parentElement.querySelector('.val');
+ inp.addEventListener('pointerdown',()=>{S.dragging=true});
+ inp.addEventListener('pointerup',()=>{S.dragging=false});
+ inp.addEventListener('pointercancel',()=>{S.dragging=false});
+ inp.onchange=()=>{S.dragging=false;flushSave();savePhoto(cur());renderDevelopCanvas()};
  inp.oninput=()=>{const v=parseFloat(inp.value);const path=inp.dataset.bind.split('.');
   let o=cur().settings;for(let i=0;i<path.length-1;i++)o=o[path[i]];o[path[path.length-1]]=v;
   if(val)val.value=inp.dataset.fmt==='f2'?v.toFixed(2):Math.round(v);
-  pushHistoryThrottled(inp.dataset.label||path.join('.'));scheduleRender();savePhoto(cur())};
+  pushHistoryThrottled(inp.dataset.label||path.join('.'));scheduleRender();savePhotoDebounced(cur())};
  if(val&&val.tagName==='INPUT')val.onchange=()=>{let v=parseFloat(val.value);
   if(isNaN(v))v=parseFloat(inp.value);
   inp.value=clamp(v,+inp.min,+inp.max);inp.dispatchEvent(new Event('input'))}})}
@@ -432,16 +461,27 @@ function undo(){const p=cur();if(!p||!S.history.length)return;
 function redo(){const p=cur();if(!p||!S.future.length)return;
  S.history.push(JSON.stringify(p.settings));p.settings=JSON.parse(S.future.pop());
  savePhoto(p);render()}
-let renderTimer=null,lastCanvas=null;
-function scheduleRender(){clearTimeout(renderTimer);renderTimer=setTimeout(renderDevelopCanvas,30)}
+let renderQueued=false,renderInFlight=false,lastCanvas=null;
+function scheduleRender(){if(renderQueued)return;renderQueued=true;
+ requestAnimationFrame(()=>{renderQueued=false;renderDevelopCanvas()})}
 let devSeq=0;
+function previewMaxDim(){const stage=$('#stage');
+ const dispW=stage?stage.clientWidth:900;
+ return S.dragging?clamp(Math.round(dispW*1.3),520,980):1500}
 async function renderDevelopCanvas(before=false){const p=cur();const cv=$('#view');if(!p||!cv)return;
+ if(renderInFlight&&!before){scheduleRender();return}
+ renderInFlight=true;
  const seq=++devSeq;
- const c=await renderPhoto(p,1500,null,before);if(seq!==devSeq)return;lastCanvas=c;
- cv.width=c.width;cv.height=c.height;cv.getContext('2d').drawImage(c,0,0);
- cv.style.transform=`scale(${S.zoom}) translate(${S.pan.x}px,${S.pan.y}px)`;
- const hist=$('#hist');if(hist)drawHistogram(hist,c);
- positionOverlay()}
+ try{
+  const fast=!!S.dragging&&!before;
+  const c=await renderPhoto(p,before?1500:previewMaxDim(),null,before,fast);
+  if(seq!==devSeq)return;lastCanvas=c;
+  if(cv.width!==c.width||cv.height!==c.height){cv.width=c.width;cv.height=c.height}
+  cv.getContext('2d').drawImage(c,0,0);
+  cv.style.transform=`scale(${S.zoom}) translate(${S.pan.x}px,${S.pan.y}px)`;
+  const hist=$('#hist');if(hist)drawHistogram(hist,c,!fast);
+  positionOverlay();
+ }finally{renderInFlight=false}}
 function positionOverlay(){const cv=$('#view'),ov=$('#overlay');if(!cv||!ov)return;
  const r=cv.getBoundingClientRect(),wrap=$('#canvasWrap').getBoundingClientRect();
  ov.width=r.width;ov.height=r.height;ov.style.left=(r.left-wrap.left)+'px';ov.style.top=(r.top-wrap.top)+'px';
@@ -857,7 +897,9 @@ function bindMaskAdj(){const p=cur();if(S.activeMask===null)return;
  const m=p.settings.masks[S.activeMask];if(!m)return;
  $$('[data-maskadj]').forEach(inp=>inp.oninput=()=>{m.adj[inp.dataset.maskadj]=parseFloat(inp.value);
   inp.parentElement.querySelector('.val').textContent=inp.value;
-  pushHistoryThrottled('遮色片調整');scheduleRender();savePhoto(p)})}
+  pushHistoryThrottled('遮色片調整');scheduleRender();savePhotoDebounced(p)});
+  inp.addEventListener('pointerdown',()=>{S.dragging=true});
+  inp.addEventListener('change',()=>{S.dragging=false;flushSave();savePhoto(p);renderDevelopCanvas()})}
 function addMaskComponent(comp){const p=cur();pushHistory('遮色片');
  if(S.activeMask===null||!p.settings.masks[S.activeMask]){
   p.settings.masks.push({components:[comp],invert:false,
@@ -879,7 +921,7 @@ function drawCurve(){const cv=$('#curve');if(!cv)return;const p=cur(),ch=p.setti
 function bindCurve(){const cv=$('#curve');if(!cv)return;const p=cur();let drag=-1;
  const pos=e=>{const r=cv.getBoundingClientRect();
   return[clamp((e.clientX-r.left)/r.width,0,1)*255,clamp(1-(e.clientY-r.top)/r.height,0,1)*255]};
- cv.onpointerdown=e=>{const[x,y]=pos(e),pts=p.settings.curve.points[p.settings.curve.channel];
+ cv.onpointerdown=e=>{S.dragging=true;const[x,y]=pos(e),pts=p.settings.curve.points[p.settings.curve.channel];
   drag=pts.findIndex(([px,py])=>Math.hypot(px-x,py-y)<16);
   if(drag<0){pts.push([Math.round(x),Math.round(y)]);pts.sort((a,b)=>a[0]-b[0]);
    drag=pts.findIndex(([px])=>px===Math.round(x));pushHistory('曲線')}
@@ -887,8 +929,8 @@ function bindCurve(){const cv=$('#curve');if(!cv)return;const p=cur();let drag=-
  cv.onpointermove=e=>{if(drag<0)return;const[x,y]=pos(e);
   const pts=p.settings.curve.points[p.settings.curve.channel];
   pts[drag]=[drag===0?0:drag===pts.length-1?255:Math.round(x),Math.round(y)];
-  drawCurve();scheduleRender();savePhoto(p)};
- cv.onpointerup=()=>drag=-1;
+  drawCurve();scheduleRender();savePhotoDebounced(p)};
+ cv.onpointerup=()=>{drag=-1;S.dragging=false;flushSave();savePhoto(p);renderDevelopCanvas()};
  cv.ondblclick=e=>{const[x,y]=pos(e),pts=p.settings.curve.points[p.settings.curve.channel];
   const i=pts.findIndex(([px,py])=>Math.hypot(px-x,py-y)<16);
   if(i>0&&i<pts.length-1){pts.splice(i,1);drawCurve();scheduleRender();savePhoto(p)}}}
