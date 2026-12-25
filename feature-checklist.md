@@ -72,3 +72,5 @@
 - HDR 合併（3 張→新照片）、全景合併（→新照片）、匯出對話框：實測通過
 - RAW：CR2 真解碼實測（見上）；截圖 tests/shot-*.png
 - MCP：photolabs-mcp-studio 已部署（2026-12-25），9 工具，線上實測 initialize/tools/list/apply_adjustments/resize/preset 通過；伺服器 JPEG/PNG、10MB/8MP 上限，RAW 網頁版
+
+- v14 自適應放大與極端編輯保護：七類樣本（夜景/人像/風景/文字/插畫/低光/日光）320px 放大 1080p/4K 實測，分類正確（風景歸日光參數），console 0；極端組合曝光 ±5、全拉滿、曲線極端、廚房水槽組合裁切見 tests/ui14-*.png

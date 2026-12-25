@@ -134,13 +134,71 @@ let _pica=null;
 function picaInst(){if(_pica)return _pica;
  try{if(window.pica)_pica=window.pica({features:['wasm','js']})}catch(e){_pica=null}
  return _pica}
-/* Clean traditional upscale (no AI): edge-preserving denoise BEFORE
-   upscaling (night photos: chroma noise + fine luma noise would
-   otherwise be magnified into crunch), multi-step pica Lanczos3,
-   then only gentle edge sharpening + mild local contrast with tight
-   halo clamp. No grain synthesis: added grain read as dirt on
-   upscaled night shots. Default must look clean, not crunchy. */
-function denoiseBeforeUpscale(src){
+/* Adaptive traditional upscale (no AI): analyze the source first
+   (brightness, noise, edges, flat color, skin, bimodal text), then
+   choose denoise strength, resampling filter, sharpening and local
+   contrast per image type. Night/low-light gets strong chroma
+   denoise; text/screenshot and illustration keep edges and flat
+   color (mks2013 filter, almost no denoise, text-protection
+   sharpening); portrait protects skin; daylight/landscape keeps
+   detail. Final clean pass: gentle edge sharpening with halo clamp
+   plus smooth-area dither so extreme edits do not band. */
+function isSkinPx(r,g,b){return r>95&&g>40&&b>20&&r>g&&r>b&&(r-g)>12&&(r-g)<85&&(Math.max(r,g,b)-Math.min(r,g,b))>15}
+function analyzeUpscaleData(d,w,h){
+ const step=Math.max(1,Math.floor(Math.sqrt(w*h/60000)));
+ let n=0,sum=0,dark=0,bright=0,bimodal=0,satSum=0,skin=0,flat=0,strong=0,edges=0;
+ const colors=new Set(),noiseHist=new Float32Array(64);let noiseN=0;
+ const lumAt=(x,y)=>{const i=(y*w+x)*4;return .2126*d[i]+.7152*d[i+1]+.0722*d[i+2]};
+ for(let y=step;y<h-step;y+=step)for(let x=step;x<w-step;x+=step){
+  const i=(y*w+x)*4,r=d[i],g=d[i+1],b=d[i+2];
+  const lum=.2126*r+.7152*g+.0722*b,mx=Math.max(r,g,b),mn=Math.min(r,g,b);
+  n++;sum+=lum;if(lum<45)dark++;if(lum>210)bright++;
+  if(lum<35||lum>220)bimodal++;
+  satSum+=mx? (mx-mn)/mx:0;if(isSkinPx(r,g,b))skin++;
+  colors.add(((r>>4)<<8)|((g>>4)<<4)|(b>>4));
+  const gx=Math.abs(lum-lumAt(x+step,y)),gy=Math.abs(lum-lumAt(x,y+step));
+  const grad=Math.max(gx,gy);
+  if(grad<3)flat++;if(grad>45)strong++;if(grad>18)edges++;
+  if(grad<18){const res=Math.abs(lum-(lumAt(x-step,y)+lumAt(x+step,y)+lumAt(x,y-step)+lumAt(x,y+step))/4);
+   noiseHist[Math.min(63,Math.round(res))]++;noiseN++}}
+ let noise=0;if(noiseN){let acc=0;for(let i=0;i<64;i++){acc+=noiseHist[i];
+  if(acc>=noiseN/2){noise=i;break}}}
+ const m={mean:sum/Math.max(1,n),dark:dark/n,bright:bright/n,bimodal:bimodal/n,
+  sat:satSum/n,skin:skin/n,flat:flat/n,strong:strong/n,edges:edges/n,
+  unique:colors.size/4096,noise,mid:Math.max(0,1-flat/n-edges/n)};
+ let type='daylight';
+ if(m.bimodal>.7&&m.strong>.02&&m.sat<.22)type='text';
+ else if(m.skin>.12&&m.sat<.38&&m.mean>90)type='portrait';
+ else if(m.flat>.85&&m.mid<.06&&m.strong>.008)type='illustration';
+ else if(m.mean<55||m.dark>.45)type='night';
+ else if(m.skin>.10&&m.mean>90)type='portrait';
+ else if(m.noise>=5||m.mean<115)type='lowlight';
+ else if(m.edges>.16)type='landscape';
+ const P={
+  text:{lum:.04,col:.03,sharp:.34,clamp:14,gate:3,local:0,filter:'mks2013'},
+  illustration:{lum:.08,col:.06,sharp:.14,clamp:7,gate:6,local:.015,filter:'mks2013'},
+  night:{lum:.58,col:.86,sharp:.10,clamp:5,gate:14,local:.035,filter:'lanczos3'},
+  lowlight:{lum:.45,col:.72,sharp:.13,clamp:6,gate:11,local:.04,filter:'lanczos3'},
+  portrait:{lum:.30,col:.40,sharp:.12,clamp:6,gate:10,local:.03,filter:'lanczos3'},
+  landscape:{lum:.18,col:.24,sharp:.20,clamp:9,gate:8,local:.06,filter:'lanczos3'},
+  daylight:{lum:.15,col:.20,sharp:.19,clamp:9,gate:8,local:.05,filter:'lanczos3'}}[type];
+ // continuous noise scaling on top of the type preset
+ const ns=clamp((m.noise-2)/8,0,1);
+ if(type!=='text'&&type!=='illustration'){
+  P.lum=clamp(P.lum+ns*.25,.05,.8);P.col=clamp(P.col+ns*.2,.05,.92);
+  P.sharp*=1-ns*.45}
+ return{type,metrics:m,params:P}}
+function analyzeUpscaleCanvas(src){
+ const w=src.width,h=src.height,c=document.createElement('canvas');
+ c.width=w;c.height=h;const ctx=c.getContext('2d',{willReadFrequently:true});
+ ctx.drawImage(src,0,0);
+ try{return analyzeUpscaleData(ctx.getImageData(0,0,w,h).data,w,h)}
+ catch(e){return analyzeUpscaleData(new Uint8ClampedArray([128,128,128,255]),1,1)}}
+const _profileCache=new WeakMap();
+function upscaleProfile(src){let p=_profileCache.get(src);
+ if(!p){p=analyzeUpscaleCanvas(src);_profileCache.set(src,p)}return p}
+function denoiseBeforeUpscale(src,profile){
+ const prof=profile||upscaleProfile(src),P=prof.params;
  const w=src.width,h=src.height;
  const c=document.createElement('canvas');c.width=w;c.height=h;
  const ctx=c.getContext('2d',{willReadFrequently:true});
@@ -151,57 +209,64 @@ function denoiseBeforeUpscale(src){
   const lum=.2126*d[i]+.7152*d[i+1]+.0722*d[i+2];
   const bl=.2126*blur[i]+.7152*blur[i+1]+.0722*blur[i+2];
   const dl=Math.abs(lum-bl);
-  // small luma diff = noise -> smooth; large diff = real edge -> keep
-  const lumMix=.65*(1-clamp((dl-6)/26,0,1));
+  const protect=(prof.type==='portrait'&&isSkinPx(d[i],d[i+1],d[i+2]))?.45:1;
+  const lumMix=P.lum*protect*(1-clamp((dl-6)/26,0,1));
   const newLum=lerp(lum,bl,lumMix);
   for(let ch=0;ch<3;ch++){
    const chroma=d[i+ch]-lum,bchroma=blur[i+ch]-bl;
-   // chroma noise is the ugly part at night: smooth it harder,
-   // but back off near strong edges to avoid color bleeding
-   const colMix=.8*(1-clamp((dl-10)/40,0,1));
+   const colMix=P.col*protect*(1-clamp((dl-10)/40,0,1));
    d[i+ch]=clamp(newLum+lerp(chroma,bchroma,colMix),0,255)}}
- ctx.putImageData(id,0,0);return c}
+ ctx.putImageData(id,0,0);c._upscaleProfile=prof;return c}
 const _denoisedCache=new WeakMap();
 function denoisedSource(bmp){let c=_denoisedCache.get(bmp);
  if(!c){c=denoiseBeforeUpscale(bmp);_denoisedCache.set(bmp,c)}return c}
-function enhanceUpscaled(c){
+function enhanceUpscaled(c,profile){
+ const prof=profile||c._upscaleProfile||analyzeUpscaleCanvas(c),P=prof.params;
  const w=c.width,h=c.height,ctx=c.getContext('2d',{willReadFrequently:true});
  const id=ctx.getImageData(0,0,w,h),d=id.data;
  const blurS=blurCopy(d,w,h,2),blurL=blurCopy(d,w,h,Math.max(4,Math.round(Math.max(w,h)/240)));
- for(let i=0;i<d.length;i+=4){
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const i=(y*w+x)*4;
   const lum=.2126*d[i]+.7152*d[i+1]+.0722*d[i+2];
   const lumL=.2126*blurL[i]+.7152*blurL[i+1]+.0722*blurL[i+2];
-  const local=clamp((lum-lumL)*.07,-6,6); // mild local contrast only
+  const local=clamp((lum-lumL)*P.local,-6,6);
+  const skinCut=(prof.type==='portrait'&&isSkinPx(d[i],d[i+1],d[i+2]))?.4:1;
+  // smooth-area dither: breaks banding/posterization from extreme
+  // edits without touching edges or flat text areas
+  const smooth=clamp(1-Math.abs(lum-lumL)/14,0,1);
+  const dith=(prof.type==='text'||prof.type==='illustration')?0:
+   (((x*73+y*149+x*y*7)%17)/17-.5)*2.2*smooth;
+  const cleanMix=(prof.metrics.noise>=3&&prof.type!=='text')?.28*smooth:0;
   for(let ch=0;ch<3;ch++){
+   if(cleanMix)d[i+ch]=lerp(d[i+ch],blurS[i+ch],cleanMix);
    const diff=d[i+ch]-blurS[i+ch];
-   const gate=clamp((Math.abs(diff)-10)/50,0,1); // only real edges, noise untouched
-   const sharp=clamp(diff*.16*gate,-8,8); // tight halo clamp
-   d[i+ch]=clamp(d[i+ch]+sharp+local,0,255)}}
- ctx.putImageData(id,0,0);return c}
+   const gate=clamp((Math.abs(diff)-P.gate)/50,0,1);
+   const sharp=clamp(diff*P.sharp*gate*skinCut,-P.clamp,P.clamp);
+   d[i+ch]=clamp(d[i+ch]+sharp+local+dith,0,255)}}
+ ctx.putImageData(id,0,0);c._upscaleProfile=prof;return c}
 async function resizeCanvasPica(src,longEdge){
  const t=exportTargetSize(src.width,src.height,longEdge);
  if(t.w===src.width&&t.h===src.height)return src;
  const pi=picaInst();
  const up=Math.max(t.w,t.h)>Math.max(src.width,src.height);
+ const prof=up?upscaleProfile(src):null;
+ const filter=prof?prof.params.filter:'lanczos3';
  const oneStep=async(from,tw,th)=>{
   const c=document.createElement('canvas');c.width=tw;c.height=th;
-  // no pica unsharp when upscaling: enhanceUpscaled does the only,
-  // gentle sharpening pass; stacking both caused crunchy halos
-  if(pi){try{await pi.resize(from,c,{filter:'lanczos3',unsharpAmount:up?0:45,unsharpRadius:.6,unsharpThreshold:2});
-    c._resampler='pica-lanczos3';return c}
+  if(pi){try{await pi.resize(from,c,{filter,unsharpAmount:up?0:45,unsharpRadius:.6,unsharpThreshold:2});
+    c._resampler='pica-'+filter;return c}
    catch(e){window.__picaFallback=String(e&&e.message||e)}}
   const ctx=c.getContext('2d',{willReadFrequently:true});
   ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
   ctx.drawImage(from,0,0,tw,th);c._resampler='canvas';return c};
  if(!up)return oneStep(src,t.w,t.h);
- // multi-step: ~1.5x per step keeps edges cleaner than one big jump;
- // denoise the small source first so noise is not magnified
- let cur=denoiseBeforeUpscale(src);
+ let cur=denoiseBeforeUpscale(src,prof);
  while(Math.max(cur.width,cur.height)*1.5<Math.max(t.w,t.h)){
   const nt=exportTargetSize(cur.width,cur.height,Math.round(Math.max(cur.width,cur.height)*1.5));
   cur=await oneStep(cur,nt.w,nt.h)}
  const out=await oneStep(cur,t.w,t.h);
- return enhanceUpscaled(out)}
+ return enhanceUpscaled(out,prof)}
+window.__photolabsUpscale={analyzeUpscaleData,analyzeUpscaleCanvas,denoiseBeforeUpscale,enhanceUpscaled,resizeCanvasPica};
 async function decodeToCanvas(blob,maxDim=2048){
  const drawScaled=async(src,sw,sh)=>{const sc=Math.min(1,maxDim/Math.max(sw,sh));
   const c=document.createElement('canvas');
@@ -324,6 +389,14 @@ function hsl2rgb(h,s,l){h=((h%360)+360)%360;const c=(1-Math.abs(2*l-1))*s,x=c*(1
  if(h<60)[r,g,b]=[c,x,0];else if(h<120)[r,g,b]=[x,c,0];else if(h<180)[r,g,b]=[0,c,x];
  else if(h<240)[r,g,b]=[0,x,c];else if(h<300)[r,g,b]=[x,0,c];else[r,g,b]=[c,0,x];
  return[(r+m)*255,(g+m)*255,(b+m)*255]}
+/* Extreme-edit rolloff: soft shoulder/toe instead of hard clipping,
+   strength grows with how extreme the settings are, so exposure +-5
+   or max contrast keeps gradation instead of flat white/black. */
+function softClip(v,k){if(k<=0)return v;
+ const hi=255-85*k,lo=85*k;
+ if(v>hi)return hi+(255-hi)*(1-Math.exp(-(v-hi)/Math.max(60,(255-hi)*18)));
+ if(v<lo)return v>=0?lo*Math.pow(v/lo,.45):lo*Math.exp(v/(lo*2));
+ return v}
 const HUE_CENTERS={red:0,orange:30,yellow:60,green:120,aqua:180,blue:240,purple:285,magenta:320};
 const _curveCache=new Map();
 function applySettings(data,w,h,st,localOnly,fast=false){
@@ -336,6 +409,10 @@ function applySettings(data,w,h,st,localOnly,fast=false){
   if(_curveCache.size>24)_curveCache.clear();_curveCache.set(_ck,_cl)}
  const[lutRGB,lutR,lutG,lutB]=_cl;
  const exp=Math.pow(2,eff.exposure),con=1+eff.contrast/100;
+ const extremeK=clamp(Math.max((Math.abs(eff.exposure)-1.5)/3.5,
+  (Math.abs(eff.contrast)-50)/80,(Math.abs(eff.highlights)-60)/70,
+  (Math.abs(eff.shadows)-60)/70,(Math.abs(eff.whites)-60)/70,
+  (Math.abs(eff.blacks)-60)/70),0,1)*.85;
  const tR=1+eff.temp/100*.35,tB=1-eff.temp/100*.35,tG=1-eff.tint/100*.18;
  const cal=eff.calib;
  // precomputed LUTs (avoid per-pixel pow / paramCurve / zone allocation)
@@ -363,7 +440,7 @@ function applySettings(data,w,h,st,localOnly,fast=false){
  if(!needHSL&&!zoneDefs.length&&!cal.shadowTint&&!eff.highlights&&!eff.shadows&&
     !eff.whites&&!eff.blacks&&!eff.dehaze&&!eff.softProof){
   const mk=(t,fin)=>{const L=new Uint8ClampedArray(256);
-   for(let i=0;i<256;i++){let v=i*t*exp;v=(v-128)*con+128;if(fade)v=v*.86+34;
+   for(let i=0;i<256;i++){let v=i*t*exp;v=(v-128)*con+128;v=softClip(v,extremeK);if(fade)v=v*.86+34;
     L[i]=fin[v<0?0:v>255?255:Math.round(v)]}return L};
   const LR=mk(tR,finalR),LG=mk(tG,finalG),LB=mk(tB,finalB);
   for(let i=0;i<data.length;i+=4){data[i]=LR[data[i]];data[i+1]=LG[data[i+1]];data[i+2]=LB[data[i+2]]}
@@ -377,6 +454,7 @@ function applySettings(data,w,h,st,localOnly,fast=false){
   let _ti=Math.round(lum*4.0118);_ti=_ti<0?0:_ti>1023?1023:_ti;const tone=toneLUT[_ti];
   r*=tone;g*=tone;b*=tone;
   r=(r-128)*con+128;g=(g-128)*con+128;b=(b-128)*con+128;
+  r=softClip(r,extremeK);g=softClip(g,extremeK);b=softClip(b,extremeK);
   if(fade){r=r*.86+34;g=g*.86+30;b=b*.86+24}
   if(needHSL){
    const _r=clamp(r,0,255)/255,_g=clamp(g,0,255)/255,_b=clamp(b,0,255)/255;
@@ -390,7 +468,9 @@ function applySettings(data,w,h,st,localOnly,fast=false){
     let d=Math.abs(hue-center);d=Math.min(d,360-d);const wgt=Math.max(0,1-d/55);
     hue+=m.h*.5*wgt;sat=clamp(sat*(1+m.s/100*wgt),0,1);li=clamp(li+m.l/100*.25*wgt,0,1)}
    const vib=1+(eff.vibrance/100)*(1-sat),satF=(1+eff.saturation/100)*vib;
-   sat=clamp(sat*satF,0,1);
+   // gamut protection: soft saturation compression, ordering kept,
+   // no flat clipped color blocks at saturation +100
+   sat=satF>1?1-Math.pow(1-sat,Math.pow(satF,.65)):clamp(sat*satF,0,1);
    hue=((hue%360)+360)%360;const _c=(1-Math.abs(2*li-1))*sat,_x=_c*(1-Math.abs((hue/60)%2-1)),_m=li-_c/2;
    if(hue<60){r=_c;g=_x;b=0}else if(hue<120){r=_x;g=_c;b=0}else if(hue<180){r=0;g=_c;b=_x}
    else if(hue<240){r=0;g=_x;b=_c}else if(hue<300){r=_x;g=0;b=_c}else{r=_c;g=0;b=_x}
@@ -437,15 +517,15 @@ function blurCopy(data,w,h,radius){const r=Math.max(1,Math.round(radius));
    const ia=(Math.max(0,y-r)*w+x)*4,ib=(Math.min(h-1,y+r+1)*w+x)*4;
    sr+=tmp[ib]-tmp[ia];sg+=tmp[ib+1]-tmp[ia+1];sb+=tmp[ib+2]-tmp[ia+2]}}
  return out}
-function unsharp(data,w,h,amt,masking){const blur=blurCopy(data,w,h,2);
+function unsharp(data,w,h,amt,masking){amt=Math.sign(amt)*1.25*Math.tanh(Math.abs(amt)/1.25);const blur=blurCopy(data,w,h,2);
  for(let i=0;i<data.length;i+=4)for(let c=0;c<3;c++){const diff=data[i+c]-blur[i+c];
   const gate=masking?clamp(Math.abs(diff)/40,0,1)*(1-masking)+ (Math.abs(diff)>masking*30?masking:0):1;
-  data[i+c]=clamp(data[i+c]+diff*amt*gate,0,255)}}
+  data[i+c]=clamp(data[i+c]+clamp(diff*amt*gate,-42,42),0,255)}}
 function denoise(data,w,h,lumAmt,colAmt){const blur=blurCopy(data,w,h,2);
  for(let i=0;i<data.length;i+=4){const lum=.2126*data[i]+.7152*data[i+1]+.0722*data[i+2];
   const bl=.2126*blur[i]+.7152*blur[i+1]+.0722*blur[i+2];
   for(let c=0;c<3;c++){const chroma=data[i+c]-lum,bchroma=blur[i+c]-bl;
-   data[i+c]=clamp(lerp(lum,bl,lumAmt*.8)+lerp(chroma,bchroma,colAmt*.9),0,255)}}}
+   data[i+c]=clamp(lerp(lum,bl,Math.min(lumAmt,1)*.72)+lerp(chroma,bchroma,Math.min(colAmt,1)*.85),0,255)}}}
 function drawTransformed(ctx,bmp,w,h,st){ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
  const cr=st.crop,sw=bmp.width*cr.w,sh=bmp.height*cr.h,sx=bmp.width*cr.x,sy=bmp.height*cr.y;
  ctx.save();ctx.translate(w/2,h/2);
@@ -532,6 +612,7 @@ async function renderPhoto(p,maxDim=1600,settingsOverride=null,before=false,fast
  ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);
  // upscaling a small source: denoise first so night noise is not magnified
  const srcBmp=(s>1&&!before)?denoisedSource(bmp):bmp;
+ if(s>1&&!before)c._upscaleProfile=upscaleProfile(bmp);
  drawTransformed(ctx,srcBmp,w,h,before?defaultSettings():st);
  if(canvasSampleMax(c)<=2){ // source drew black/transparent: draw directly, never ship black
   ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);ctx.drawImage(bmp,0,0,w,h);
@@ -797,7 +878,7 @@ async function renderDevelopCanvas(before=false){const p=cur();const cv=$('#view
   catch(e){bmpCache.clear();_dragBase=null; // iOS may purge decoded bitmaps; re-decode once
    c=await renderPhoto(p,previewMaxDim(p),null,before,fast,false,true)}
   if(seq!==devSeq||cur()!==p)return;
-  if(!fast&&Math.max(p.w||0,p.h||0)<previewMaxDim(p))enhanceUpscaled(c);
+  if(!fast&&Math.max(p.w||0,p.h||0)<previewMaxDim(p))enhanceUpscaled(c,c._upscaleProfile);
   lastCanvas=c;lastCanvasPhoto=p.id;
   const live=$('#view');if(!live)return;
   paintFrame(live,c);live.dataset.painted='1';live.dataset.previewW=c.width;live.dataset.previewH=c.height;live.dataset.quality=S.previewQuality;updateStatus();
@@ -1553,7 +1634,8 @@ let resizeTimer=null;
 addEventListener('resize',()=>{positionOverlay();clearTimeout(resizeTimer);
  resizeTimer=setTimeout(()=>{if(S.module==='develop'){drawCurve();renderDevelopCanvas()}},200)});
 if('serviceWorker'in navigator&&location.protocol.startsWith('http'))
- navigator.serviceWorker.register('sw.js?v=10',{updateViaCache:'none'}).catch(()=>{});
+ navigator.serviceWorker.register('sw.js?v=14',{updateViaCache:'none'}).catch(()=>{});
+window.__photolabsTest={applySettings,defaultSettings};
 function bootDone(){window.__photolabsBooted=true;const b=$('#boot');if(b){if(b.remove)b.remove();else if(b.style)b.style.display='none'}}
 try{render();bootDone()}catch(e){if(window.bootError)bootError(e.message);throw e}
 Promise.race([loadCatalog(),new Promise((_,rej)=>setTimeout(()=>rej(new Error('目錄開啟逾時')),5000))])
