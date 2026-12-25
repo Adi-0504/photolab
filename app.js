@@ -1,4 +1,5 @@
 // photolabs — original independent photo editor. No AI/ML anywhere: traditional signal processing only.
+if(!window.structuredClone)window.structuredClone=v=>v===undefined?undefined:JSON.parse(JSON.stringify(v));
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), lerp=(a,b,t)=>a+(b-a)*t;
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
@@ -1231,5 +1232,9 @@ let resizeTimer=null;
 addEventListener('resize',()=>{positionOverlay();clearTimeout(resizeTimer);
  resizeTimer=setTimeout(()=>{if(S.module==='develop'){drawCurve();renderDevelopCanvas()}},200)});
 if('serviceWorker'in navigator&&location.protocol.startsWith('http'))
- navigator.serviceWorker.register('sw.js').catch(()=>{});
-loadCatalog().then(render).catch(e=>{document.body.innerHTML+='<p style="padding:20px">目錄開啟失敗：'+esc(e.message)+'</p>'});
+ navigator.serviceWorker.register('sw.js?v=3',{updateViaCache:'none'}).catch(()=>{});
+function bootDone(){window.__photolabsBooted=true;const b=$('#boot');if(b){if(b.remove)b.remove();else if(b.style)b.style.display='none'}}
+try{render();bootDone()}catch(e){if(window.bootError)bootError(e.message);throw e}
+Promise.race([loadCatalog(),new Promise((_,rej)=>setTimeout(()=>rej(new Error('目錄開啟逾時')),5000))])
+ .then(()=>{render();bootDone()})
+ .catch(e=>{try{render()}catch(_){}bootDone();toast('目錄開啟失敗，先以空目錄開啟：'+e.message)});
