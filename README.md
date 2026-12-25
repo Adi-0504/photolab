@@ -18,6 +18,7 @@ python3 -m http.server 8765
 - 非破壞性編輯：設定與原圖分離，歷史/快照/虛擬副本/預設集
 - RAW：LibRaw 0.22.1 WASM（vendor/libraw，LGPL/CDDL，獨立檔案）真解碼，失敗降級內嵌預覽並標示
 - TIFF：UTIF.js（MIT）
+- 圖示：Lucide（ISC License，lucide-static v1.96.0），SVG 路徑本地打包於 app.js，離線可用；授權全文見 `vendor/LICENSE-lucide.txt`。介面不使用 emoji。
 - EXIF、PDF 產生、TIFF 編碼、像素管線皆自寫
 - PWA：manifest + service worker，可安裝、離線
 
@@ -25,7 +26,7 @@ python3 -m http.server 8765
 `node tests/unit-test.mjs`（11 項管線/遮色片單元測試）；UI 與 RAW 實測紀錄見 feature-checklist.md，截圖在 tests/。
 
 ## 線上版
-- Production：https://photolabs-three.vercel.app （Vercel Hobby，2026-12-25 部署）
+- Production：https://photolabs-three.vercel.app/?v=4 （Vercel Hobby，2026-12-25 部署）
 - 部署別名：https://photolabs-akaidady2020-7696s-projects.vercel.app
 - GitHub repo：https://github.com/Adi-0504/photolab
 - Live：https://photolabs-three.vercel.app

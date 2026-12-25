@@ -5,6 +5,10 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), lerp=(a,b,t)=>a+(b-a)*t;
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2600)}
+/* Lucide icons (ISC License, lucide-static v1.96.0) — inline SVG paths bundled locally for offline PWA use; full license in vendor/LICENSE-lucide.txt. */
+const LUCIDE={"library":"<path d=\"m16 6 4 14\" /> <path d=\"M12 6v14\" /> <path d=\"M8 8v12\" /> <path d=\"M4 4v16\" />","sliders-horizontal":"<path d=\"M10 5H3\" /> <path d=\"M12 19H3\" /> <path d=\"M14 3v4\" /> <path d=\"M16 17v4\" /> <path d=\"M21 12h-9\" /> <path d=\"M21 19h-5\" /> <path d=\"M21 5h-7\" /> <path d=\"M8 10v4\" /> <path d=\"M8 12H3\" />","map":"<path d=\"M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z\" /> <path d=\"M15 5.764v15\" /> <path d=\"M9 3.236v15\" />","book-open":"<path d=\"M12 5v16\" /> <path d=\"M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z\" />","monitor-play":"<path d=\"M15.033 9.44a.647.647 0 0 1 0 1.12l-4.065 2.352a.645.645 0 0 1-.968-.56V7.648a.645.645 0 0 1 .967-.56z\" /> <path d=\"M12 17v4\" /> <path d=\"M8 21h8\" /> <rect x=\"2\" y=\"3\" width=\"20\" height=\"14\" rx=\"2\" />","printer":"<path d=\"M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2\" /> <path d=\"M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6\" /> <rect x=\"6\" y=\"14\" width=\"12\" height=\"8\" rx=\"1\" />","globe":"<circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\" /> <path d=\"M2 12h20\" />","image-plus":"<path d=\"M16 5h6\" /> <path d=\"M19 2v6\" /> <path d=\"M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5\" /> <path d=\"m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21\" /> <circle cx=\"9\" cy=\"9\" r=\"2\" />","folder-open":"<path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\" />","download":"<path d=\"M12 15V3\" /> <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" /> <path d=\"m7 10 5 5 5-5\" />","database":"<ellipse cx=\"12\" cy=\"5\" rx=\"9\" ry=\"3\" /> <path d=\"M3 5v14a9 3 0 0 0 18 0V5\" /> <path d=\"M3 12a9 3 0 0 0 18 0\" />","layout-grid":"<rect width=\"7\" height=\"7\" x=\"3\" y=\"3\" rx=\"1\" /> <rect width=\"7\" height=\"7\" x=\"14\" y=\"3\" rx=\"1\" /> <rect width=\"7\" height=\"7\" x=\"14\" y=\"14\" rx=\"1\" /> <rect width=\"7\" height=\"7\" x=\"3\" y=\"14\" rx=\"1\" />","zoom-in":"<circle cx=\"11\" cy=\"11\" r=\"8\" /> <line x1=\"21\" x2=\"16.65\" y1=\"21\" y2=\"16.65\" /> <line x1=\"11\" x2=\"11\" y1=\"8\" y2=\"14\" /> <line x1=\"8\" x2=\"14\" y1=\"11\" y2=\"11\" />","columns-2":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M12 3v18\" />","layout-dashboard":"<rect width=\"7\" height=\"9\" x=\"3\" y=\"3\" rx=\"1\" /> <rect width=\"7\" height=\"5\" x=\"14\" y=\"3\" rx=\"1\" /> <rect width=\"7\" height=\"9\" x=\"14\" y=\"12\" rx=\"1\" /> <rect width=\"7\" height=\"5\" x=\"3\" y=\"16\" rx=\"1\" />","search":"<path d=\"m21 21-4.34-4.34\" /> <circle cx=\"11\" cy=\"11\" r=\"8\" />","star":"<path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z\" />","flag":"<path d=\"M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528\" />","x":"<path d=\"M18 6 6 18\" /> <path d=\"m6 6 12 12\" />","plus":"<path d=\"M5 12h14\" /> <path d=\"M12 5v14\" />","trash-2":"<path d=\"M10 11v6\" /> <path d=\"M14 11v6\" /> <path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\" /> <path d=\"M3 6h18\" /> <path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\" />","copy":"<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\" /> <path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\" />","layers":"<path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\" /> <path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\" /> <path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\" />","gallery-horizontal":"<path d=\"M2 3v18\" /> <rect width=\"12\" height=\"18\" x=\"6\" y=\"3\" rx=\"2\" /> <path d=\"M22 3v18\" />","folder":"<path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\" />","folder-heart":"<path d=\"M10.638 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v3.417\" /> <path d=\"M14.62 18.8A2.25 2.25 0 1 1 18 15.836a2.25 2.25 0 1 1 3.38 2.966l-2.626 2.856a.998.998 0 0 1-1.507 0z\" />","settings-2":"<path d=\"M14 17H5\" /> <path d=\"M19 7h-9\" /> <circle cx=\"17\" cy=\"17\" r=\"3\" /> <circle cx=\"7\" cy=\"7\" r=\"3\" />","tags":"<path d=\"M13.172 2a2 2 0 0 1 1.414.586l6.71 6.71a2.4 2.4 0 0 1 0 3.408l-4.592 4.592a2.4 2.4 0 0 1-3.408 0l-6.71-6.71A2 2 0 0 1 6 9.172V3a1 1 0 0 1 1-1z\" /> <path d=\"M2 7v6.172a2 2 0 0 0 .586 1.414l6.71 6.71a2.4 2.4 0 0 0 3.191.193\" /> <circle cx=\"10.5\" cy=\"6.5\" r=\".5\" fill=\"currentColor\" />","tag":"<path d=\"M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z\" /> <circle cx=\"7.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" />","video":"<path d=\"m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5\" /> <rect x=\"2\" y=\"6\" width=\"14\" height=\"12\" rx=\"2\" />","scissors":"<circle cx=\"6\" cy=\"6\" r=\"3\" /> <path d=\"M8.12 8.12 12 12\" /> <path d=\"M20 4 8.12 15.88\" /> <circle cx=\"6\" cy=\"18\" r=\"3\" /> <path d=\"M14.8 14.8 20 20\" />","camera":"<path d=\"M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z\" /> <circle cx=\"12\" cy=\"13\" r=\"3\" />","file-json":"<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\" /> <path d=\"M14 2v5a1 1 0 0 0 1 1h5\" /> <path d=\"M10 12a1 1 0 0 0-1 1v1a1 1 0 0 1-1 1 1 1 0 0 1 1 1v1a1 1 0 0 0 1 1\" /> <path d=\"M14 18a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1 1 1 0 0 1-1-1v-1a1 1 0 0 0-1-1\" />","upload":"<path d=\"M12 3v12\" /> <path d=\"m17 8-5-5-5 5\" /> <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" />","compass":"<circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z\" />","palette":"<path d=\"M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z\" /> <circle cx=\"13.5\" cy=\"6.5\" r=\".5\" fill=\"currentColor\" /> <circle cx=\"17.5\" cy=\"10.5\" r=\".5\" fill=\"currentColor\" /> <circle cx=\"6.5\" cy=\"12.5\" r=\".5\" fill=\"currentColor\" /> <circle cx=\"8.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" />","bookmark":"<path d=\"M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z\" />","bookmark-plus":"<path d=\"M12 7v6\" /> <path d=\"M15 10H9\" /> <path d=\"M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z\" />","history":"<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" /> <path d=\"M3 3v5h5\" /> <path d=\"M12 7v5l4 2\" />","undo-2":"<path d=\"M9 14 4 9l5-5\" /> <path d=\"M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11\" />","redo-2":"<path d=\"m15 14 5-5-5-5\" /> <path d=\"M20 9H9.5A5.5 5.5 0 0 0 4 14.5 5.5 5.5 0 0 0 9.5 20H13\" />","clipboard-copy":"<path d=\"m15 11-3 3 3 3\" /> <path d=\"M16 4h2a2 2 0 0 1 2 2v4\" /> <path d=\"M20 14h-8\" /> <path d=\"M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2\" /> <rect x=\"8\" y=\"2\" width=\"8\" height=\"4\" rx=\"1\" />","clipboard-paste":"<path d=\"M12 14h8\" /> <path d=\"M16 4h2a2 2 0 0 1 2 2v2.37\" /> <path d=\"m17 17 3-3-3-3\" /> <path d=\"M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-.37\" /> <rect x=\"8\" y=\"2\" width=\"8\" height=\"4\" rx=\"1\" />","rotate-ccw":"<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" /> <path d=\"M3 3v5h5\" />","eye":"<path d=\"M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0\" /> <circle cx=\"12\" cy=\"12\" r=\"3\" />","crop":"<path d=\"M6 2v14a2 2 0 0 0 2 2h14\" /> <path d=\"M18 22V8a2 2 0 0 0-2-2H2\" />","brush":"<path d=\"m11 10 3 3\" /> <path d=\"M6.5 21A3.5 3.5 0 1 0 3 17.5a2.62 2.62 0 0 1-.708 1.792A1 1 0 0 0 3 21z\" /> <path d=\"M9.969 17.031 21.378 5.624a1 1 0 0 0-3.002-3.002L6.967 14.031\" />","square-split-horizontal":"<path d=\"M12 2v20\" /> <path d=\"M16 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3\" /> <path d=\"M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3\" />","circle-dot":"<circle cx=\"12\" cy=\"12\" r=\"1\" /> <circle cx=\"12\" cy=\"12\" r=\"10\" />","bandage":"<path d=\"M10 10.01h.01\" /> <path d=\"M10 14.01h.01\" /> <path d=\"M14 10.01h.01\" /> <path d=\"M14 14.01h.01\" /> <path d=\"M18 6v12\" /> <path d=\"M6 6v12\" /> <rect x=\"2\" y=\"6\" width=\"20\" height=\"12\" rx=\"2\" />","scan-eye":"<path d=\"M3 7V5a2 2 0 0 1 2-2h2\" /> <path d=\"M17 3h2a2 2 0 0 1 2 2v2\" /> <path d=\"M21 17v2a2 2 0 0 1-2 2h-2\" /> <path d=\"M7 21H5a2 2 0 0 1-2-2v-2\" /> <circle cx=\"12\" cy=\"12\" r=\"1\" /> <path d=\"M18.944 12.33a1 1 0 0 0 0-.66 7.5 7.5 0 0 0-13.888 0 1 1 0 0 0 0 .66 7.5 7.5 0 0 0 13.888 0\" />","ruler":"<path d=\"M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z\" /> <path d=\"m14.5 12.5 2-2\" /> <path d=\"m11.5 9.5 2-2\" /> <path d=\"m8.5 6.5 2-2\" /> <path d=\"m17.5 15.5 2-2\" />","minus":"<path d=\"M5 12h14\" />","chart-column":"<path d=\"M3 3v16a2 2 0 0 0 2 2h16\" /> <path d=\"M18 17V9\" /> <path d=\"M13 17V5\" /> <path d=\"M8 17v-3\" />","spline":"<circle cx=\"19\" cy=\"5\" r=\"2\" /> <circle cx=\"5\" cy=\"19\" r=\"2\" /> <path d=\"M5 17A12 12 0 0 1 17 5\" />","blend":"<circle cx=\"15\" cy=\"9\" r=\"7\" /> <circle cx=\"9\" cy=\"15\" r=\"7\" />","scan":"<path d=\"M3 7V5a2 2 0 0 1 2-2h2\" /> <path d=\"M17 3h2a2 2 0 0 1 2 2v2\" /> <path d=\"M21 17v2a2 2 0 0 1-2 2h-2\" /> <path d=\"M7 21H5a2 2 0 0 1-2-2v-2\" />","aperture":"<circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"m14.31 8 5.74 9.94\" /> <path d=\"M9.69 8h11.48\" /> <path d=\"m7.38 12 5.74-9.94\" /> <path d=\"M9.69 16 3.95 6.06\" /> <path d=\"M14.31 16H2.83\" /> <path d=\"m16.62 12-5.74 9.94\" />","move":"<path d=\"M12 2v20\" /> <path d=\"m15 19-3 3-3-3\" /> <path d=\"m19 9 3 3-3 3\" /> <path d=\"M2 12h20\" /> <path d=\"m5 9-3 3 3 3\" /> <path d=\"m9 5 3-3 3 3\" />","circle":"<circle cx=\"12\" cy=\"12\" r=\"10\" />","pencil":"<path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\" /> <path d=\"m15 5 4 4\" />","contrast":"<circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M12 18a6 6 0 0 0 0-12z\" />","flip-horizontal-2":"<path d=\"M10 12H8\" /> <path d=\"M16 12h-2\" /> <path d=\"M22 12h-2\" /> <path d=\"M4 12H2\" /> <path d=\"M7.298 20.288A1 1 0 0 0 8 22h8a1 1 0 0 0 .703-1.712l-3.991-3.99a1 1 0 0 0-1.424-.001z\" /> <path d=\"M7.298 3.712A1 1 0 0 1 8 2h8a1 1 0 0 1 .703 1.712l-3.991 3.99a1 1 0 0 1-1.424.001z\" />","flip-vertical-2":"<path d=\"M12 14v2\" /> <path d=\"M12 20v2\" /> <path d=\"M12 2v2\" /> <path d=\"M12 8v2\" /> <path d=\"M20.288 16.703A1 1 0 0 0 22 16V8a1 1 0 0 0-1.712-.703l-3.99 3.991a1 1 0 0 0-.001 1.424z\" /> <path d=\"M3.712 16.703A1 1 0 0 1 2 16V8a1 1 0 0 1 1.712-.703l3.99 3.991a1 1 0 0 1 .001 1.424z\" />","map-pin":"<path d=\"M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0\" /> <circle cx=\"12\" cy=\"10\" r=\"3\" />","external-link":"<path d=\"M15 3h6v6\" /> <path d=\"M10 14 21 3\" /> <path d=\"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\" />","file-down":"<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\" /> <path d=\"M14 2v5a1 1 0 0 0 1 1h5\" /> <path d=\"M12 18v-6\" /> <path d=\"m9 15 3 3 3-3\" />","play":"<path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\" />","square":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />","share-2":"<circle cx=\"18\" cy=\"5\" r=\"3\" /> <circle cx=\"6\" cy=\"12\" r=\"3\" /> <circle cx=\"18\" cy=\"19\" r=\"3\" /> <line x1=\"8.59\" x2=\"15.42\" y1=\"13.51\" y2=\"17.49\" /> <line x1=\"15.41\" x2=\"8.59\" y1=\"6.51\" y2=\"10.49\" />","archive":"<rect width=\"20\" height=\"5\" x=\"2\" y=\"3\" rx=\"1\" /> <path d=\"M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8\" /> <path d=\"M10 12h4\" />","chart-bar":"<path d=\"M3 3v16a2 2 0 0 0 2 2h16\" /> <path d=\"M7 16h8\" /> <path d=\"M7 11h12\" /> <path d=\"M7 6h3\" />","panel-left":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M9 3v18\" />","panel-right":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M15 3v18\" />","chevron-down":"<path d=\"m6 9 6 6 6-6\" />","chevron-right":"<path d=\"m9 18 6-6-6-6\" />","check":"<path d=\"M20 6 9 17l-5-5\" />","square-check":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"m16 9-5.5 5.5L8 12\" />","info":"<circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M12 16v-4\" /> <path d=\"M12 8h.01\" />","triangle-alert":"<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\" /> <path d=\"M12 9v4\" /> <path d=\"M12 17h.01\" />","refresh-cw":"<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\" /> <path d=\"M21 3v5h-5\" /> <path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\" /> <path d=\"M8 16H3v5\" />","focus":"<circle cx=\"12\" cy=\"12\" r=\"3\" /> <path d=\"M3 7V5a2 2 0 0 1 2-2h2\" /> <path d=\"M17 3h2a2 2 0 0 1 2 2v2\" /> <path d=\"M21 17v2a2 2 0 0 1-2 2h-2\" /> <path d=\"M7 21H5a2 2 0 0 1-2-2v-2\" />","frame":"<line x1=\"22\" x2=\"2\" y1=\"6\" y2=\"6\" /> <line x1=\"22\" x2=\"2\" y1=\"18\" y2=\"18\" /> <line x1=\"6\" x2=\"6\" y1=\"2\" y2=\"22\" /> <line x1=\"18\" x2=\"18\" y1=\"2\" y2=\"22\" />","folder-plus":"<path d=\"M12 10v6\" /> <path d=\"M9 13h6\" /> <path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\" />","image":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\" /> <circle cx=\"9\" cy=\"9\" r=\"2\" /> <path d=\"m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21\" />","sun":"<circle cx=\"12\" cy=\"12\" r=\"4\" /> <path d=\"M12 2v2\" /> <path d=\"M12 20v2\" /> <path d=\"m4.93 4.93 1.41 1.41\" /> <path d=\"m17.66 17.66 1.41 1.41\" /> <path d=\"M2 12h2\" /> <path d=\"M20 12h2\" /> <path d=\"m6.34 17.66-1.41 1.41\" /> <path d=\"m19.07 4.93-1.41 1.41\" />","thermometer":"<path d=\"M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0\" />","droplets":"<path d=\"M7 16.3c2.2 0 4-1.83 4-4.05 0-1.16-.57-2.26-1.71-3.19S7.29 6.75 7 5.3c-.29 1.45-1.14 2.84-2.29 3.76S3 11.1 3 12.25c0 2.22 1.8 4.05 4 4.05\" /> <path d=\"M12.56 6.6A11 11 0 0 0 14 3.02c.5 2.5 2 4.9 4 6.5s3 3.5 3 5.5a6.98 6.98 0 0 1-11.91 4.97\" />","wand":"<path d=\"M15 4V2\" /> <path d=\"M15 16v-2\" /> <path d=\"M8 9h2\" /> <path d=\"M20 9h2\" /> <path d=\"M17.8 11.8 19 13\" /> <path d=\"M15 9h.01\" /> <path d=\"M17.8 6.2 19 5\" /> <path d=\"m3 21 9-9\" /> <path d=\"M12.2 6.2 11 5\" />"};
+function icon(name,cls=''){return `<svg class="lucide ${cls}" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${LUCIDE[name]||''}</svg>`}
+function il(name,label){return icon(name)+`<span>${label}</span>`}
 const HSL8=['red','orange','yellow','green','aqua','blue','purple','magenta'];
 const HSL_ZH={red:'紅',orange:'橙',yellow:'黃',green:'綠',aqua:'青',blue:'藍',purple:'紫',magenta:'洋紅'};
 function defaultSettings(){return{
@@ -352,8 +356,8 @@ function drawHistogram(canvas,imgCanvas){const ctx=canvas.getContext('2d'),w=can
   for(let x=0;x<256;x++)ctx.lineTo(x/255*w,h-Math.sqrt(bins[c][x]/max)*(h-14));
   ctx.lineTo(w,h);ctx.fill()});
  ctx.fillStyle='#d6d6d6';ctx.font='20px sans-serif';
- if(clipLo>d.length/4*.005)ctx.fillText('◀ 暗部裁切',8,24);
- if(clipHi>d.length/4*.005)ctx.fillText('亮部裁切 ▶',w-130,24)}
+ if(clipLo>d.length/4*.005)ctx.fillText('暗部裁切',8,24);
+ if(clipHi>d.length/4*.005)ctx.fillText('亮部裁切',w-110,24)}
 /* ---------- export encoders: TIFF + PDF (own writers) ---------- */
 function encodeTIFF(canvas){const w=canvas.width,h=canvas.height;
  const d=canvas.getContext('2d').getImageData(0,0,w,h).data;
@@ -395,7 +399,7 @@ function download(blob,name){const a=document.createElement('a');a.href=URL.crea
  a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
 
 /* ---------- UI helpers ---------- */
-const MODULES=[['library','圖庫'],['develop','修圖'],['map','地圖'],['book','相冊'],['slideshow','幻燈片'],['print','列印'],['web','網頁']];
+const MODULES=[['library','圖庫','library'],['develop','修圖','sliders-horizontal'],['map','地圖','map'],['book','相冊','book-open'],['slideshow','幻燈片','monitor-play'],['print','列印','printer'],['web','網頁','globe']];
 function slider(label,get,set,min,max,step=1,fmt=v=>Math.round(v)){const id='s'+uid();
  return`<div class="row"><label>${label}</label><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${get()}">
  <span class="val" id="${id}v">${fmt(get())}</span></div>
@@ -461,9 +465,9 @@ function smartMatch(p,sm){return sm.rules.every(r=>{
  if(r.field==='keyword')return p.keywords.some(k=>k.includes(r.value));
  if(r.field==='name')return p.name.toLowerCase().includes(r.value.toLowerCase());
  return true})}
-function starsHTML(p){return`<span class="stars">${'★'.repeat(p.rating)}${'☆'.repeat(5-p.rating)}</span>
- ${p.flag===1?'<span class="flag-p">⚑</span>':p.flag===-1?'<span class="flag-x">✕</span>':''}
- ${p.label?`<span class="lbl-${p.label}">●</span>`:''}`}
+function starsHTML(p){return`<span class="stars" aria-label="評級 ${p.rating} / 5">${[1,2,3,4,5].map(n=>icon('star',n<=p.rating?'filled':'dim')).join('')}</span>
+ ${p.flag===1?`<span class="flag-p" title="已選取">${icon('flag')}</span>`:p.flag===-1?`<span class="flag-x" title="已拒絕">${icon('x')}</span>`:''}
+ ${p.label?`<span class="lbl-${p.label}" title="顏色標籤">${icon('circle','filled')}</span>`:''}`}
 function filmstripHTML(){const list=filteredPhotos();
  return list.length?list.map(p=>
  `<img src="${p.thumb||''}" data-id="${p.id}" class="${p.id===S.current?'sel':''}" title="${esc(p.name)}" alt="">`).join('')
@@ -476,14 +480,14 @@ function bindFilmstrip(){$$('#filmstrip img').forEach(im=>im.onclick=()=>{S.curr
 function renderLibrary(){$('#left').innerHTML=`
  <h3>目錄</h3><div class="small">全部照片 ${S.photos.length} 張<br>已選 ${S.sel.size} 張</div>
  <h3>資料夾</h3><div class="list"><div data-folder="all" class="${S.filter.folder==='all'?'on':''}">全部</div>
- ${[...new Set(S.photos.map(p=>p.folder))].map(f=>`<div data-folder="${esc(f)}" class="${S.filter.folder===f?'on':''}">${esc(f)} (${S.photos.filter(p=>p.folder===f).length})</div>`).join('')}</div>
- <h3>收藏集</h3><div class="list"><div data-col="all" class="${S.filter.collection==='all'?'on':''}">全部照片</div>
- ${S.collections.map(c=>`<div data-col="${c.id}" class="${S.filter.collection===c.id?'on':''}">${esc(c.name)} (${S.photos.filter(p=>p.collections.includes(c.id)).length})</div>`).join('')}
- ${S.smart.map(c=>`<div data-col="${c.id}" class="${S.filter.collection===c.id?'on':''}">⚙ ${esc(c.name)} (${S.photos.filter(p=>smartMatch(p,c)).length})</div>`).join('')}</div>
- <div class="row"><button id="newCol">＋收藏集</button><button id="newSmart">＋智慧收藏集</button></div>
- <div class="row"><button id="addToCol">已選加入收藏集</button></div>
+ ${[...new Set(S.photos.map(p=>p.folder))].map(f=>`<div data-folder="${esc(f)}" class="${S.filter.folder===f?'on':''}">${icon('folder')}<span>${esc(f)} (${S.photos.filter(p=>p.folder===f).length})</span></div>`).join('')}</div>
+ <h3>收藏集</h3><div class="list"><div data-col="all" class="${S.filter.collection==='all'?'on':''}">${icon('images')}<span>全部照片</span></div>
+ ${S.collections.map(c=>`<div data-col="${c.id}" class="${S.filter.collection===c.id?'on':''}">${icon('folder-heart')}<span>${esc(c.name)} (${S.photos.filter(p=>p.collections.includes(c.id)).length})</span></div>`).join('')}
+ ${S.smart.map(c=>`<div data-col="${c.id}" class="${S.filter.collection===c.id?'on':''}">${icon('settings-2')}<span>${esc(c.name)} (${S.photos.filter(p=>smartMatch(p,c)).length})</span></div>`).join('')}</div>
+ <div class="row"><button id="newCol">${il('plus','收藏集')}</button><button id="newSmart">${il('plus','智慧收藏集')}</button></div>
+ <div class="row"><button id="addToCol">${il('folder-plus','已選加入收藏集')}</button></div>
  <h3>關鍵字</h3><div>${[...new Set(S.photos.flatMap(p=>p.keywords))].map(k=>
-  `<span class="kw" data-kw="${esc(k)}">${esc(k)}</span>`).join('')||'<span class="small">尚無</span>'}</div>
+  `<span class="kw" data-kw="${esc(k)}">${icon('tag')}<span>${esc(k)}</span></span>`).join('')||'<span class="small">尚無</span>'}</div>
  <h3>匯入設定</h3>
  <div class="row"><label>重新命名</label><input id="impRename" placeholder="{name}_{n}" value="${esc(S.importOpts.rename)}" style="flex:1"></div>
  <div class="row"><label>作者</label><input id="impCreator" value="${esc(S.importOpts.creator)}" style="flex:1"></div>
@@ -510,18 +514,18 @@ function renderLibrary(){$('#left').innerHTML=`
   `<div class="thumb sel" data-id="${ph.id}"><img src="${ph.thumb}"><div class="nm">${esc(ph.name)}</div></div>`).join('')
   ||'<div class="small">先在格狀檢視多選照片</div>'}</div>`;
  $('#stage').innerHTML=`<div class="toolbar">
-  ${[['grid','格狀'],['loupe','放大鏡'],['compare','比較'],['survey','篩選檢視']].map(([v,n])=>
-   `<button data-view="${v}" class="${S.view===v?'on':''}">${n}</button>`).join('')}
-  <input id="search" placeholder="搜尋檔名/標題/關鍵字" value="${esc(S.filter.q)}" style="width:170px">
-  <select id="fRating"><option value="0">評級不限</option>${[1,2,3,4,5].map(n=>`<option value="${n}" ${S.filter.rating===n?'selected':''}>${n}★以上</option>`).join('')}</select>
-  <select id="fFlag"><option value="all">旗標不限</option><option value="1" ${S.filter.flag==='1'?'selected':''}>已選取⚑</option>
-   <option value="0" ${S.filter.flag==='0'?'selected':''}>未標記</option><option value="-1" ${S.filter.flag==='-1'?'selected':''}>已拒絕✕</option></select>
+  ${[['grid','格狀','layout-grid'],['loupe','放大鏡','zoom-in'],['compare','比較','columns-2'],['survey','篩選檢視','layout-dashboard']].map(([v,n,ic])=>
+   `<button data-view="${v}" class="${S.view===v?'on':''}">${il(ic,n)}</button>`).join('')}
+  <span class="searchWrap">${icon('search')}<input id="search" placeholder="搜尋檔名/標題/關鍵字" value="${esc(S.filter.q)}" style="width:170px"></span>
+  ${icon('star')}<select id="fRating" aria-label="評級篩選"><option value="0">評級不限</option>${[1,2,3,4,5].map(n=>`<option value="${n}" ${S.filter.rating===n?'selected':''}>${n} 星以上</option>`).join('')}</select>
+  ${icon('flag')}<select id="fFlag" aria-label="旗標篩選"><option value="all">旗標不限</option><option value="1" ${S.filter.flag==='1'?'selected':''}>已選取</option>
+   <option value="0" ${S.filter.flag==='0'?'selected':''}>未標記</option><option value="-1" ${S.filter.flag==='-1'?'selected':''}>已拒絕</option></select>
   <select id="fLabel"><option value="all">顏色不限</option>${['red','yellow','green','blue','purple'].map(c=>
    `<option value="${c}" ${S.filter.label===c?'selected':''}>${{red:'紅',yellow:'黃',green:'綠',blue:'藍',purple:'紫'}[c]}</option>`).join('')}</select>
   <select id="sortSel">${[['date','拍攝日期'],['added','匯入時間'],['name','檔名'],['rating','評級'],['size','檔案大小']].map(([v,n])=>
    `<option value="${v}" ${S.sort===v?'selected':''}>${n}</option>`).join('')}</select>
-  <button id="selAll">全選</button><button id="hdrBtn">HDR 合併已選</button><button id="panoBtn">全景合併已選</button>
-  <button id="vcBtn">虛擬副本</button><button id="delBtn">刪除已選</button></div>
+  <button id="selAll">${il('square-check','全選')}</button><button id="hdrBtn">${il('layers','HDR 合併已選')}</button><button id="panoBtn">${il('gallery-horizontal','全景合併已選')}</button>
+  <button id="vcBtn">${il('copy','虛擬副本')}</button><button id="delBtn">${il('trash-2','刪除已選')}</button></div>
   ${center}`;
  $('#right').innerHTML=p?metadataHTML(p):'<div class="small">選一張照片看中繼資料</div>';
  // bindings
@@ -575,13 +579,13 @@ function metadataHTML(p){const e=p.exif||{};
  const fmtT=v=>v?(v>=1?v+'s':'1/'+Math.round(1/v)+'s'):'—';
  return`<h3>中繼資料</h3>
  <div class="row"><label>評級</label><span>${[1,2,3,4,5].map(n=>
-  `<button data-rate="${n}" class="${p.rating>=n?'on':''}">★</button>`).join('')}
-  <button data-rate="0">清除</button></span></div>
- <div class="row"><label>旗標</label><button data-flag="1" class="${p.flag===1?'on':''}">⚑ 選取</button>
-  <button data-flag="0" class="${p.flag===0?'on':''}">未標記</button>
-  <button data-flag="-1" class="${p.flag===-1?'on':''}">✕ 拒絕</button></div>
+  `<button data-rate="${n}" class="iconBtn ${p.rating>=n?'on':''}" aria-label="評級 ${n} 星" title="評級 ${n} 星">${icon('star',p.rating>=n?'filled':'')}</button>`).join('')}
+  <button data-rate="0">${il('x','清除')}</button></span></div>
+ <div class="row"><label>旗標</label><button data-flag="1" class="${p.flag===1?'on':''}">${il('flag','選取')}</button>
+  <button data-flag="0" class="${p.flag===0?'on':''}">${il('circle','未標記')}</button>
+  <button data-flag="-1" class="${p.flag===-1?'on':''}">${il('x','拒絕')}</button></div>
  <div class="row"><label>顏色標籤</label>${['red','yellow','green','blue','purple',''].map(c=>
-  `<button data-label="${c}" class="${p.label===c?'on':''}">${c?`<span class="lbl-${c}">●</span>`:'無'}</button>`).join('')}</div>
+  `<button data-label="${c}" class="iconBtn ${p.label===c?'on':''}" aria-label="顏色標籤 ${c||'無'}" title="顏色標籤 ${c||'無'}">${c?`<span class="lbl-${c}">${icon('circle','filled')}</span>`:'無'}</button>`).join('')}</div>
  <div class="row"><label>標題</label><input id="mTitle" value="${esc(p.title)}" style="flex:1"></div>
  <div class="row"><label>說明</label><input id="mCaption" value="${esc(p.caption)}" style="flex:1"></div>
  <div class="row"><label>作者</label><input id="mCreator" value="${esc(p.creator)}" style="flex:1"></div>
@@ -591,7 +595,7 @@ function metadataHTML(p){const e=p.exif||{};
  ${p.type==='video'?`<h3>影片</h3><video id="vidPlayer" controls style="width:100%" src=""></video>
   <div class="row"><label>修剪起點(秒)</label><input id="trimS" type="number" step="0.1" value="${p.trim.start}"></div>
   <div class="row"><label>修剪終點(秒)</label><input id="trimE" type="number" step="0.1" value="${p.trim.end}"></div>
-  <div class="row"><button id="posterBtn">擷取目前畫格為照片</button><button id="trimSave">儲存修剪</button></div>`:''}
+  <div class="row"><button id="posterBtn">${il('camera','擷取目前畫格為照片')}</button><button id="trimSave">${il('scissors','儲存修剪')}</button></div>`:''}
  <h3>EXIF / 檔案</h3><div class="small">
  檔名 ${esc(p.name)}<br>尺寸 ${p.w}×${p.h} · ${(p.size/1048576).toFixed(2)} MB · ${esc(p.ext.toUpperCase())}<br>
  ${p.rawMode?'解碼：'+esc(p.rawMode)+'<br>':''}
@@ -600,8 +604,8 @@ function metadataHTML(p){const e=p.exif||{};
  拍攝 ${esc(e.dateOriginal||e.datetime||p.taken||'—')}<br>
  GPS ${p.lat!=null?p.lat.toFixed(5)+', '+p.lon.toFixed(5):'無'}<br>
  資料夾 ${esc(p.folder)}<br>雜湊 ${p.hash.slice(0,16)}…</div>
- <div class="row"><button id="sidecarBtn">匯出設定檔（photolabs JSON）</button>
- <button id="sidecarIn">匯入設定檔</button>
+ <div class="row"><button id="sidecarBtn">${il('file-json','匯出設定檔（photolabs JSON）')}</button>
+ <button id="sidecarIn">${il('upload','匯入設定檔')}</button>
  <input type="file" id="sidecarFile" accept=".json" class="hidden"></div>`}
 function bindMetadata(){const p=cur();if(!p)return;
  $$('[data-rate]').forEach(b=>b.onclick=async()=>{p.rating=+b.dataset.rate;await savePhoto(p);render()});
@@ -694,28 +698,28 @@ function renderDevelop(){const p=cur();
  <button data-navzoom="1">適合</button><button data-navzoom="2">200%</button>
  <span class="small" id="navZoom">${Math.round(S.zoom*100)}%</span></div></div>
  <h3>設定檔（Profile）</h3><div class="list">${Object.entries(PROFILES).map(([k,v])=>
-  `<div data-profile="${k}" class="${p&&p.settings.profile===k?'on':''}">${v.name}</div>`).join('')}</div>
+  `<div data-profile="${k}" class="${p&&p.settings.profile===k?'on':''}">${icon('palette')}<span>${v.name}</span></div>`).join('')}</div>
  <h3>預設集</h3><div class="list">${BUILTIN_PRESETS.concat(S.presets).map((pr,i)=>
-  `<div data-preset="${i}">${esc(pr.name)}${i>=BUILTIN_PRESETS.length?'（自訂）':''}</div>`).join('')}</div>
- <div class="row"><button id="savePreset">儲存目前為預設集</button></div>
- <div class="row"><button id="expPreset">匯出預設集</button><button id="impPreset">匯入預設集</button>
+  `<div data-preset="${i}">${icon('bookmark')}<span>${esc(pr.name)}${i>=BUILTIN_PRESETS.length?'（自訂）':''}</span></div>`).join('')}</div>
+ <div class="row"><button id="savePreset">${il('bookmark-plus','儲存目前為預設集')}</button></div>
+ <div class="row"><button id="expPreset">${il('download','匯出預設集')}</button><button id="impPreset">${il('upload','匯入預設集')}</button>
  <input type="file" id="presetFile" accept=".json" class="hidden"></div>
  <h3>快照</h3><div class="list">${(p?.snapshots||[]).map((s,i)=>
-  `<div data-snap="${i}">${esc(s.name)}</div>`).join('')||'<div class="small">尚無</div>'}</div>
- <div class="row"><button id="newSnap">＋快照</button></div>
+  `<div data-snap="${i}">${icon('camera')}<span>${esc(s.name)}</span></div>`).join('')||'<div class="small">尚無</div>'}</div>
+ <div class="row"><button id="newSnap">${il('plus','快照')}</button></div>
  <h3>歷史紀錄</h3><div class="small">${S.historyLog.slice(-14).reverse().map(h=>
   `${h.time} ${esc(h.label)}`).join('<br>')||'尚無編輯'}</div>
- <div class="row"><button id="undoBtn">復原</button><button id="redoBtn">重做</button></div>
- <div class="row"><button id="copySet">複製設定</button><button id="pasteSet">貼上設定</button></div>
- <div class="row"><button id="batchSet">套用到已選 ${S.sel.size} 張</button></div>
- <div class="row"><button id="resetSet">重設全部</button></div>`;
+ <div class="row"><button id="undoBtn">${il('undo-2','復原')}</button><button id="redoBtn">${il('redo-2','重做')}</button></div>
+ <div class="row"><button id="copySet">${il('clipboard-copy','複製設定')}</button><button id="pasteSet">${il('clipboard-paste','貼上設定')}</button></div>
+ <div class="row"><button id="batchSet">${icon('layers')}<span>套用到已選 ${S.sel.size} 張</span></button></div>
+ <div class="row"><button id="resetSet">${il('rotate-ccw','重設全部')}</button></div>`;
  $('#stage').innerHTML=`<div class="toolbar">
-  ${[['none','檢視'],['crop','裁切'],['brush','遮色片筆刷'],['linear','線性漸層'],['radial','放射漸層'],
-     ['spot','修復/仿製'],['redeye','紅眼'],['guided','引導直立']].map(([t,n])=>
-   `<button data-tool="${t}" class="${S.tool===t?'on':''}">${n}</button>`).join('')}
-  <button id="beforeBtn">按住看原圖</button>
-  <button id="zoomOut">－</button><span id="zoomVal">${Math.round(S.zoom*100)}%</span><button id="zoomIn">＋</button>
-  <label class="small"><input type="checkbox" id="proofChk" ${p?.settings.softProof?'checked':''}> 軟打樣模擬</label>
+  ${[['none','檢視','eye'],['crop','裁切','crop'],['brush','遮色片筆刷','brush'],['linear','線性漸層','square-split-horizontal'],['radial','放射漸層','circle-dot'],
+     ['spot','修復/仿製','bandage'],['redeye','紅眼','scan-eye'],['guided','引導直立','ruler']].map(([t,n,ic])=>
+   `<button data-tool="${t}" class="${S.tool===t?'on':''}">${il(ic,n)}</button>`).join('')}
+  <button id="beforeBtn">${il('eye','按住看原圖')}</button>
+  <button id="zoomOut" class="iconBtn" aria-label="縮小" title="縮小">${icon('minus')}</button><span id="zoomVal">${Math.round(S.zoom*100)}%</span><button id="zoomIn" class="iconBtn" aria-label="放大" title="放大">${icon('plus')}</button>
+  <label class="small proofLabel">${icon('printer')}<input type="checkbox" id="proofChk" ${p?.settings.softProof?'checked':''}> 軟打樣模擬</label>
   </div>
   <div id="canvasWrap"><canvas id="view"></canvas><canvas id="overlay"></canvas></div>
   `;
@@ -732,7 +736,7 @@ function renderDevelop(){const p=cur();
  ${S_('鮮豔度','vibrance',-100,100)}${S_('飽和度','saturation',-100,100)}
  <h3>色調曲線</h3>
  <div class="row">${['rgb','r','g','b'].map(c=>`<button data-curvech="${c}" class="${st.curve.channel===c?'on':''}">${{rgb:'RGB',r:'紅',g:'綠',b:'藍'}[c]}</button>`).join('')}
- <button id="curveReset">重設曲線</button></div>
+ <button id="curveReset">${il('rotate-ccw','重設曲線')}</button></div>
  <canvas id="curve"></canvas><div class="small">點按新增控制點，拖曳移動，雙擊刪除。</div>
  ${S_('參數亮部','curve.param.highlights',-100,100)}${S_('參數亮調','curve.param.lights',-100,100)}
  ${S_('參數暗調','curve.param.darks',-100,100)}${S_('參數陰影','curve.param.shadows',-100,100)}
@@ -768,23 +772,23 @@ function renderDevelop(){const p=cur();
  <h3>裁切</h3>
  <div class="row"><label>比例</label><select id="cropAspect">
   ${['free','1:1','4:5','3:2','16:9','4:3'].map(a=>`<option ${st.crop.aspect===a?'selected':''}>${a}</option>`).join('')}</select>
-  <button id="flipH">水平翻轉</button><button id="flipV">垂直翻轉</button></div>
+  <button id="flipH">${il('flip-horizontal-2','水平翻轉')}</button><button id="flipV">${il('flip-vertical-2','垂直翻轉')}</button></div>
  ${S_('拉直角度','crop.angle',-45,45,.1,'f2')}
- <div class="row"><button id="cropReset">重設裁切</button></div>
+ <div class="row"><button id="cropReset">${il('rotate-ccw','重設裁切')}</button></div>
  <div class="small">裁切工具：在畫面上拖曳框選範圍。</div>
  <h3>遮色片（傳統工具）</h3>
  <div id="maskList">${st.masks.map((m,i)=>`<div class="maskItem">
    <div class="row"><b>遮色片 ${i+1}</b><span class="small">${m.components.map(c=>c.type).join('+')}</span>
-   <button data-masksel="${i}" class="${S.activeMask===i?'on':''}">編輯</button>
-   <button data-maskinv="${i}">${m.invert?'已反轉':'反轉'}</button>
-   <button data-maskdel="${i}">刪除</button></div>
+   <button data-masksel="${i}" class="${S.activeMask===i?'on':''}">${il('pencil','編輯')}</button>
+   <button data-maskinv="${i}">${icon('contrast')}<span>${m.invert?'已反轉':'反轉'}</span></button>
+   <button data-maskdel="${i}">${il('trash-2','刪除')}</button></div>
    ${S.activeMask===i?maskAdjHTML(m,i):''}</div>`).join('')||'<div class="small">尚無。用上方工具在畫面建立。</div>'}</div>
- <div class="row"><button id="lumMask">＋明度範圍遮色片</button><button id="colMask">＋色彩範圍遮色片</button></div>
+ <div class="row"><button id="lumMask">${il('plus','明度範圍遮色片')}</button><button id="colMask">${il('plus','色彩範圍遮色片')}</button></div>
  <div class="row"><label>組合模式</label><select id="maskMode">
   <option value="add">加入</option><option value="subtract">減去</option><option value="intersect">交集</option></select></div>
  <div class="small">新筆刷/漸層/範圍會以此模式加入目前編輯的遮色片；未選遮色片時建立新的。</div>
  <h3>修復點</h3><div class="small">${st.spots.length} 個修復/仿製點，${st.redeyes.length} 個紅眼修正
- <button id="clearSpots">清除全部</button></div>
+ <button id="clearSpots">${il('trash-2','清除全部')}</button></div>
  <h3>軟打樣</h3>${S_('紙白模擬','proofPaper',0,100)}${S_('色域壓縮','proofGamut',0,100)}
  <div class="small">近似模擬（非 ICC 色彩管理），僅供預覽參考。</div>`;
  bindSliders($('#right'));
@@ -942,7 +946,7 @@ function renderMap(){const withGPS=S.photos.filter(p=>p.lat!=null);
  <div class="list">${withGPS.map(p=>`<div data-gps="${p.id}" class="${p.id===S.current?'on':''}">
   ${esc(p.name)}<br><span class="small">${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}</span></div>`).join('')}</div>`;
  $('#stage').innerHTML=`<div class="toolbar"><span>經緯度地圖</span>
-  <button id="osmBtn">在 OpenStreetMap 開啟目前照片位置</button></div>
+  <button id="osmBtn">${il('external-link','在 OpenStreetMap 開啟目前照片位置')}</button></div>
   <canvas id="mapCanvas"></canvas>`;
  $('#right').innerHTML=cur()?metadataHTML(cur()):'';
  const cv=$('#mapCanvas');cv.width=cv.clientWidth*2||1200;cv.height=(cv.clientHeight||500)*2;
@@ -983,7 +987,7 @@ function renderBook(){const list=selected().length?selected():filteredPhotos();
  <div class="row"><label>尺寸</label><select id="bookSize">${['A4','A5','方形'].map(n=>
   `<option ${bookOpts.size===n?'selected':''}>${n}</option>`).join('')}</select></div>
  <div class="small">使用已選照片（未選則用目前篩選結果），共 ${list.length} 張。</div>
- <div class="row"><button id="bookPdf">匯出相冊 PDF</button></div>`;
+ <div class="row"><button id="bookPdf">${il('file-down','匯出相冊 PDF')}</button></div>`;
  const pages=[];for(let i=0;i<list.length;i+=bookOpts.perPage)pages.push(list.slice(i,i+bookOpts.perPage));
  $('#stage').innerHTML=`<div style="overflow:auto;flex:1">
   <div class="page" style="width:min(640px,92%)"><h1 style="text-align:center">${esc(bookOpts.title)}</h1>
@@ -1017,7 +1021,7 @@ function renderPrint(){const list=selected().length?selected():filteredPhotos();
  <div class="row"><label>列</label><input id="prRows" type="number" min="1" max="10" value="${printOpts.rows}"></div>
  <label class="small"><input type="checkbox" id="prCap" ${printOpts.caption?'checked':''}> 顯示檔名</label>
  <div class="small">聯絡表（contact sheet），共 ${list.length} 張。</div>
- <div class="row"><button id="printPdf">匯出列印 PDF</button><button id="printNow">直接列印</button></div>`;
+ <div class="row"><button id="printPdf">${il('file-down','匯出列印 PDF')}</button><button id="printNow">${il('printer','直接列印')}</button></div>`;
  $('#stage').innerHTML=`<div style="overflow:auto;flex:1"><div class="page" style="width:min(720px,94%)">
   <div class="ph" style="grid-template-columns:repeat(${printOpts.cols},1fr)">
   ${list.slice(0,printOpts.cols*printOpts.rows).map(p=>`<figure style="margin:0">
@@ -1044,7 +1048,7 @@ function renderSlideshow(){const list=(selected().length?selected():filteredPhot
  <div class="row"><label>每張秒數</label><input id="slideSec" type="number" value="4" min="1" max="30"></div>
  <div class="row"><label>轉場</label><select id="slideTrans"><option>淡入淡出</option><option>滑動</option><option>縮放</option></select></div>
  <div class="row"><label>背景音樂</label><input type="file" id="slideMusic" accept="audio/*"></div>
- <div class="row"><button id="slidePlay">▶ 播放</button><button id="slideStop">停止</button></div>`;
+ <div class="row"><button id="slidePlay">${il('play','播放')}</button><button id="slideStop">${il('square','停止')}</button></div>`;
  $('#stage').innerHTML=`<div id="canvasWrap"><img id="slideImg" style="max-width:100%;max-height:100%;transition:opacity .8s,transform .8s">
   <div id="slideCap" style="position:absolute;bottom:26px;left:0;right:0;text-align:center;font-size:18px;text-shadow:0 2px 8px #000"></div></div>
   `;
@@ -1066,10 +1070,10 @@ function renderWeb(){const list=selected().length?selected():filteredPhotos();
  $('#left').innerHTML=`<h3>網頁藝廊</h3>
  <div class="row"><label>標題</label><input id="webTitle" value="我的藝廊" style="flex:1"></div>
  <div class="small">匯出單一 HTML 檔（影像內嵌），可直接分享或上傳任何靜態空間。共 ${list.length} 張。</div>
- <div class="row"><button id="webExport">匯出 HTML 藝廊</button></div>
+ <div class="row"><button id="webExport">${il('globe','匯出 HTML 藝廊')}</button></div>
  <h3>發佈收藏集</h3><div class="list">${S.publishSets.map((s,i)=>
   `<div data-pub="${i}">${esc(s.name)}（${esc(s.format)}）</div>`).join('')||'<div class="small">尚無</div>'}</div>
- <div class="row"><button id="newPub">＋發佈設定組</button></div>`;
+ <div class="row"><button id="newPub">${il('plus','發佈設定組')}</button></div>`;
  $('#stage').innerHTML=`<div class="grid">${list.map(p=>
   `<div class="thumb" data-id="${p.id}"><img src="${p.thumb}"><div class="nm">${esc(p.title||p.name)}</div></div>`).join('')}</div>
   `;
@@ -1078,7 +1082,7 @@ function renderWeb(){const list=selected().length?selected():filteredPhotos();
   const items=[];
   for(const p of list.filter(x=>x.type==='photo')){const c=await renderPhoto(p,1200);
    items.push(`<figure><img src="${c.toDataURL('image/jpeg',.88)}">
-    <figcaption>${esc(p.title||p.name)}${p.caption?' — '+esc(p.caption):''} ${'★'.repeat(p.rating)}</figcaption></figure>`)}
+    <figcaption>${esc(p.title||p.name)}${p.caption?' — '+esc(p.caption):''} ${p.rating?'評級 '+p.rating+' / 5':''}</figcaption></figure>`)}
   const html=`<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8">
    <meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
    <style>body{background:#1e1e1e;color:#d6d6d6;font-family:system-ui;margin:0;padding:24px}
@@ -1108,8 +1112,8 @@ function openExport(presetFormat){const list=selected().length?selected():cur()?
  <div class="row"><label>浮水印圖片</label><input type="file" id="exWmImg" accept="image/*"></div>
  <label class="small"><input type="checkbox" id="exMeta" checked> 附帶設定檔 JSON（中繼資料）</label><br>
  <label class="small"><input type="checkbox" id="exShare"> 匯出後用系統分享（Web Share）</label>
- <div class="row" style="margin-top:14px"><button id="exGo">開始匯出</button>
- <button onclick="document.getElementById('dlg').close()">取消</button></div>`;
+ <div class="row" style="margin-top:14px"><button id="exGo">${il('download','開始匯出')}</button>
+ <button onclick="document.getElementById('dlg').close()">${il('x','取消')}</button></div>`;
  dlg.showModal();
  $('#exQ').oninput=e=>e.target.nextElementSibling.textContent=e.target.value;
  $('#exGo').onclick=async()=>{const fmt=$('#exFmt').value,q=+$('#exQ').value/100,
@@ -1144,11 +1148,12 @@ function openExport(presetFormat){const list=selected().length?selected():cur()?
 function openCatalog(){const dlg=$('#dlg');dlg.innerHTML=`<h3>目錄</h3>
  <div class="small">目錄存於此瀏覽器 IndexedDB（照片＋非破壞性設定，重載保留）。<br>
  同步方式：匯出/匯入目錄封裝檔，在裝置間搬移（雲端同步未啟用）。</div>
- <div class="row"><button id="catExport">匯出目錄封裝（含照片）</button></div>
- <div class="row"><button id="catImport">匯入目錄封裝</button>
+ <div class="row"><button id="catExport">${il('archive','匯出目錄封裝（含照片）')}</button></div>
+ <div class="row"><button id="catImport">${il('upload','匯入目錄封裝')}</button>
  <input type="file" id="catFile" accept=".json" class="hidden"></div>
- <div class="row"><button id="catStats">目錄統計</button></div>
- <div class="row"><button onclick="document.getElementById('dlg').close()">關閉</button></div>`;
+ <div class="row"><button id="catStats">${il('chart-bar','目錄統計')}</button></div>
+ <div class="small">介面圖示：Lucide（ISC License），本地打包，離線可用。</div>
+ <div class="row"><button onclick="document.getElementById('dlg').close()">${il('x','關閉')}</button></div>`;
  dlg.showModal();
  $('#catStats').onclick=()=>toast(`照片 ${S.photos.length} 張，收藏集 ${S.collections.length}，智慧收藏集 ${S.smart.length}，預設集 ${S.presets.length}`);
  $('#catExport').onclick=async()=>{toast('打包目錄中…');const photos=[];
@@ -1181,18 +1186,20 @@ function makeCollapsible(aside){if(!aside)return;
   aside.insertBefore(sec,h);sec.appendChild(h);sec.appendChild(body);
   nodes.forEach(x=>body.appendChild(x));
   const paint=()=>{const c=collapsedPanels.has(key);sec.classList.toggle('collapsed',c);
-   h.innerHTML=`<span class="tri">${c?'▸':'▾'}</span>${esc(key.slice(aside.id.length+1))}`};
+   const title=key.slice(aside.id.length+1);
+   const PANEL_ICONS={'目錄':'database','資料夾':'folder','收藏集':'folder-heart','關鍵字':'tags','匯入設定':'image-plus','中繼資料':'info','影片':'video','EXIF / 檔案':'camera','導覽器':'compass','設定檔（Profile）':'palette','預設集':'bookmark','快照':'camera','歷史紀錄':'history','基本':'sun','色調曲線':'spline','HSL / 彩色混合器':'palette','色彩分級':'blend','細節':'scan','鏡頭校正':'aperture','變形 / 直立':'move','效果':'circle-dot','校準':'sliders-horizontal','裁切':'crop','遮色片（傳統工具）':'layers','修復點':'bandage','軟打樣':'printer','地圖':'map','相冊':'book-open','列印':'printer','幻燈片':'monitor-play','網頁藝廊':'globe','發佈收藏集':'share-2'};
+   h.innerHTML=`<span class="tri">${icon(c?'chevron-right':'chevron-down')}</span>${icon(PANEL_ICONS[title]||'sliders-horizontal')}<span>${esc(title)}</span>`};
   h.classList.add('panel-head');paint();
   h.onclick=()=>{collapsedPanels.has(key)?collapsedPanels.delete(key):collapsedPanels.add(key);paint()}})}
 function updateStatus(){const p=cur();
  const name=$('#stName'),sel=$('#stSel'),mod=$('#stModule');if(!name)return;
  name.textContent=p?`${p.name}　${p.w}×${p.h}`:'尚未選取照片';
  sel.textContent=S.photos.length?`已選 ${S.sel.size} / 共 ${S.photos.length} 張`:'';
- mod.textContent=(MODULES.find(m=>m[0]===S.module)||[])[1]||''}
+ const mm=MODULES.find(m=>m[0]===S.module);mod.innerHTML=mm?il(mm[2],mm[1]):''}
 function afterRender(){makeCollapsible($('#left'));makeCollapsible($('#right'));
  updateFilmstrip();updateStatus()}
-function render(){$('#modules').innerHTML=MODULES.map(([m,n])=>
- `<button data-mod="${m}" class="${S.module===m?'on':''}">${n}</button>`).join('');
+function render(){$('#modules').innerHTML=MODULES.map(([m,n,ic])=>
+ `<button data-mod="${m}" class="${S.module===m?'on':''}">${il(ic,n)}</button>`).join('');
  $$('#modules [data-mod]').forEach(b=>b.onclick=()=>{clearInterval(slideTimer);
   S.module=b.dataset.mod;render()});
  ({library:renderLibrary,develop:renderDevelop,map:renderMap,book:renderBook,
@@ -1206,6 +1213,15 @@ function togglePanel(side){const el=$(side),other=$(side==='#left'?'#right':'#le
  $('#tglRight').classList.toggle('on',side==='#right'&&open);
  setTimeout(()=>{positionOverlay();
   if(open&&S.module==='develop'){drawCurve();renderDevelopCanvas()}},60)}
+/* static shell icons (Lucide) */
+$('header .logo').innerHTML=icon('aperture','logoIcon')+'<span class="logoText">photolabs</span> <span>PHOTO EDITOR</span>';
+$('#btnImport').innerHTML=il('image-plus','匯入照片');
+$('#btnImportFolder').innerHTML=il('folder-open','匯入資料夾');
+$('#btnExport').innerHTML=il('download','匯出');
+$('#btnCatalog').innerHTML=il('database','目錄');
+$('#tglLeft').innerHTML=il('panel-left','左面板');
+$('#tglRight').innerHTML=il('panel-right','右面板');
+$('#dropHint').innerHTML=il('image-plus','放開以匯入照片');
 $('#tglLeft').onclick=()=>togglePanel('#left');
 $('#tglRight').onclick=()=>togglePanel('#right');
 $('#btnImport').onclick=()=>$('#fileInput').click();
@@ -1232,7 +1248,7 @@ let resizeTimer=null;
 addEventListener('resize',()=>{positionOverlay();clearTimeout(resizeTimer);
  resizeTimer=setTimeout(()=>{if(S.module==='develop'){drawCurve();renderDevelopCanvas()}},200)});
 if('serviceWorker'in navigator&&location.protocol.startsWith('http'))
- navigator.serviceWorker.register('sw.js?v=3',{updateViaCache:'none'}).catch(()=>{});
+ navigator.serviceWorker.register('sw.js?v=4',{updateViaCache:'none'}).catch(()=>{});
 function bootDone(){window.__photolabsBooted=true;const b=$('#boot');if(b){if(b.remove)b.remove();else if(b.style)b.style.display='none'}}
 try{render();bootDone()}catch(e){if(window.bootError)bootError(e.message);throw e}
 Promise.race([loadCatalog(),new Promise((_,rej)=>setTimeout(()=>rej(new Error('目錄開啟逾時')),5000))])

@@ -6,24 +6,24 @@
 <title>photolabs — 獨立專業修圖</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 <style>
 html,body{margin:0;background:#1e1e1e;color:#d6d6d6;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif}
 #boot{position:fixed;inset:0;background:#1e1e1e;color:#d6d6d6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:999;padding:24px;text-align:center}
-#boot .logo{font-size:22px;font-weight:600;letter-spacing:.06em;color:#eee}
+#boot .logo{display:flex;align-items:center;gap:9px;font-size:22px;font-weight:600;letter-spacing:.06em;color:#eee}
 #boot .msg{font-size:14px;color:#9a9a9a;line-height:1.7;max-width:420px;word-break:break-word}
-#boot button{background:#39506a;color:#eaf2fa;border:1px solid #4d6a88;border-radius:4px;padding:10px 22px;font-size:15px;display:none}
+#boot .lucide{width:18px;height:18px;flex:none}#boot .bootIcon{width:26px;height:26px}#boot button{align-items:center;gap:7px;background:#39506a;color:#eaf2fa;border:1px solid #4d6a88;border-radius:4px;padding:10px 22px;font-size:15px;display:none}
 </style>
 <script>
 window.__photolabsBooted=false;
-function bootError(m){var b=document.getElementById('boot');if(!b)return;b.querySelector('.msg').textContent='載入發生問題：'+m+'。請按重新載入，或關閉分頁再開一次。';b.querySelector('button').style.display='block';}
+function bootError(m){var b=document.getElementById('boot');if(!b)return;b.querySelector('.msg').textContent='載入發生問題：'+m+'。請按重新載入，或關閉分頁再開一次。';b.querySelector('button').style.display='flex';}
 window.addEventListener('error',function(e){if(!window.__photolabsBooted)bootError(e.message||'未知錯誤')});
 window.addEventListener('unhandledrejection',function(e){if(!window.__photolabsBooted)bootError((e.reason&&e.reason.message)||String(e.reason||'未知錯誤'))});
 setTimeout(function(){if(!window.__photolabsBooted)bootError('載入時間過長，可能是舊快取或網路問題')},10000);
 </script>
 </head>
 <body>
-<div id="boot"><div class="logo">photolabs</div><div class="msg">載入中…</div><button onclick="location.reload(true)">重新載入</button></div>
+<div id="boot"><div class="logo"><svg class="lucide bootIcon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="m14.31 8 5.74 9.94" /> <path d="M9.69 8h11.48" /> <path d="m7.38 12 5.74-9.94" /> <path d="M9.69 16 3.95 6.06" /> <path d="M14.31 16H2.83" /> <path d="m16.62 12-5.74 9.94" /></svg> photolabs</div><div class="msg">載入中…</div><button onclick="location.reload(true)"><svg class="lucide " xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /> <path d="M21 3v5h-5" /> <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /> <path d="M8 16H3v5" /></svg> 重新載入</button></div>
 <noscript><div style="padding:24px">photolabs 需要 JavaScript 才能運作，請開啟 JavaScript 後重新載入。</div></noscript>
 <header>
   <div class="logo">photolabs <span>PHOTO EDITOR</span></div>
@@ -56,7 +56,7 @@ setTimeout(function(){if(!window.__photolabsBooted)bootError('載入時間過長
 <div id="dropHint">放開以匯入照片</div>
 <div id="toast"></div>
 <dialog id="dlg"></dialog>
-<script src="vendor/UTIF.js?v=3"></script>
-<script type="module" src="app.js?v=3"></script>
+<script src="vendor/UTIF.js?v=4"></script>
+<script type="module" src="app.js?v=4"></script>
 </body>
 </html>

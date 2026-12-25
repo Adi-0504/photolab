@@ -1,5 +1,5 @@
 /* photolabs — original dark neutral-gray professional photo-editor workspace.
-   Generic conventions only (dark panels, module tabs, filmstrip); no third-party assets. */
+   Generic conventions only (dark panels, module tabs, filmstrip); Lucide icons (ISC) bundled locally. */
 :root{
   --bg:#1e1e1e; --panel:#2a2a2a; --panel2:#262626; --head:#2e2e2e;
   --line:#1a1a1a; --line2:#3a3a3a; --text:#d6d6d6; --muted:#9a9a9a; --faint:#777;
@@ -21,6 +21,37 @@ input[type=range]:focus::-webkit-slider-thumb{background:#fff;box-shadow:0 0 0 3
 ::-webkit-scrollbar-thumb{background:#4a4a4a;border:2px solid var(--panel);border-radius:6px}
 ::-webkit-scrollbar-thumb:hover{background:#5c5c5c}
 *{scrollbar-width:thin;scrollbar-color:#4a4a4a transparent}
+
+
+/* Lucide icons: inline SVG, currentColor, no emoji */
+.lucide{width:15px;height:15px;flex:none;vertical-align:-3px}
+button .lucide,nav button .lucide,.kw .lucide,.list .lucide{margin-right:5px}
+button{display:inline-flex;align-items:center;justify-content:center;gap:1px}
+button.iconBtn{padding:3px 5px}
+button.iconBtn .lucide{margin-right:0}
+header .logo{display:flex;align-items:center;gap:7px}
+header .logo .logoIcon{width:19px;height:19px;color:var(--accent)}
+header .logo .logoText{color:#eee;font-size:15px;letter-spacing:.06em;margin-left:0}
+h3.panel-head{gap:5px}
+h3.panel-head .tri{display:inline-flex;width:14px}
+h3.panel-head .tri .lucide{width:13px;height:13px}
+h3.panel-head>.lucide{width:14px;height:14px;color:#9a9a9a}
+.list div{display:flex;align-items:center}
+.kw{display:inline-flex;align-items:center}
+.stars{display:inline-flex;gap:1px;vertical-align:-2px}
+.stars .lucide{width:12px;height:12px}
+.lucide.filled{fill:currentColor}
+.lucide.dim{opacity:.32}
+.flag-p .lucide,.flag-x .lucide{width:12px;height:12px;vertical-align:-2px}
+[class^="lbl-"] .lucide{width:12px;height:12px;vertical-align:-2px}
+.searchWrap{display:inline-flex;align-items:center;gap:4px}
+.searchWrap .lucide{color:#9a9a9a}
+.toolbar>.lucide{color:#9a9a9a}
+.proofLabel{display:inline-flex;align-items:center;gap:4px}
+#stModule{display:inline-flex;align-items:center}
+#dropHint .lucide{width:30px;height:30px;margin-right:10px}
+#mobileToggles button .lucide{margin-right:5px}
+dialog h3{display:flex;align-items:center;gap:6px}
 
 /* ---- top bar: identity + import/export left, module tabs right ---- */
 header{display:flex;align-items:center;gap:14px;background:var(--head);min-height:44px;
