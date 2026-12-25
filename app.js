@@ -39,7 +39,14 @@ const BUILTIN_PRESETS=[
  {name:'褪色底片',s:{contrast:-16,blacks:26,saturation:-24,temp:8,effects:{vignette:-12,midpoint:50,roundness:0,feather:50,grain:32,grainSize:30,roughness:60}}},
  {name:'黑白高反差',s:{saturation:-100,contrast:34,blacks:-22,whites:16,clarity:18}},
  {name:'森林綠意',s:{temp:-4,tint:-8,vibrance:26,hsl:{green:{h:-8,s:22,l:-4},yellow:{h:-14,s:10,l:0}}}}];
-let S={photos:[],collections:[],smart:[],presets:[],publishSets:[],sel:new Set(),current:null,module:'library',
+/* Preview quality: real proxy long edge rendered from original data.
+   4K = full original resolution (never an upscaled small proxy). */
+const QUALITIES=[['360p',360],['720p',720],['1080p',1080],['2K',2048],['4K',0]];
+function loadQuality(){try{const q=localStorage.getItem('photolabs-quality');
+ return QUALITIES.some(([n])=>n===q)?q:'1080p'}catch(e){return '1080p'}}
+const qualityPx=()=>{const q=QUALITIES.find(([n])=>n===S.previewQuality);
+ return q?q[1]:1080};
+let S={previewQuality:loadQuality(),photos:[],collections:[],smart:[],presets:[],publishSets:[],sel:new Set(),current:null,module:'library',
  view:'grid',filter:{q:'',rating:0,flag:'all',label:'all',collection:'all',folder:'all',keyword:''},sort:'date',
  history:[],future:[],historyLog:[],copied:null,zoom:1,pan:{x:0,y:0},tool:'none',activeMask:null,compareB:null,
  importOpts:{rename:'',creator:'',copyright:'',keywords:'',preset:'',skipDup:true,mode:'add'}};
@@ -109,21 +116,34 @@ async function decodeTIFF(file){const buf=await file.arrayBuffer();const ifds=UT
    large portrait JPEGs (filmstrip thumb fine, Develop canvas black).
    Always downscale to a proxy canvas immediately; never cache full-size
    bitmaps (iOS purges them under memory pressure). */
+/* pica (MIT, nodeca/pica 9.0.1, bundled locally in vendor/): Lanczos3
+   resampling for preview generation, traditional signal processing, no AI.
+   WASM+JS on main thread (no worker: avoids iOS worker/blob issues);
+   falls back to canvas drawImage only if pica itself fails. */
+let _pica=null;
+function picaInst(){if(_pica)return _pica;
+ try{if(window.pica)_pica=window.pica({features:['wasm','js']})}catch(e){_pica=null}
+ return _pica}
 async function decodeToCanvas(blob,maxDim=2048){
- const drawScaled=(src,sw,sh)=>{const sc=Math.min(1,maxDim/Math.max(sw,sh));
+ const drawScaled=async(src,sw,sh)=>{const sc=Math.min(1,maxDim/Math.max(sw,sh));
   const c=document.createElement('canvas');
   c.width=Math.max(1,Math.round(sw*sc));c.height=Math.max(1,Math.round(sh*sc));
-  c.getContext('2d',{willReadFrequently:true}).drawImage(src,0,0,c.width,c.height);c._fullW=sw;c._fullH=sh;return c};
+  const pi=sc<1?picaInst():null;
+  if(pi){try{await pi.resize(src,c,{filter:'lanczos3',unsharpAmount:60,unsharpRadius:.6,unsharpThreshold:2});
+    c._resampler='pica-lanczos3';c._fullW=sw;c._fullH=sh;return c}
+   catch(e){window.__picaFallback=String(e&&e.message||e)}}
+  c.getContext('2d',{willReadFrequently:true}).drawImage(src,0,0,c.width,c.height);
+  c._resampler='canvas';c._fullW=sw;c._fullH=sh;return c};
  try{const url=URL.createObjectURL(blob);const img=new Image();
   try{img.src=url;if(img.decode)await img.decode();
    else await new Promise((res,rej)=>{img.onload=res;img.onerror=rej});
    if(!img.naturalWidth)throw new Error('naturalWidth 0');
-   return drawScaled(img,img.naturalWidth,img.naturalHeight)}
+   return await drawScaled(img,img.naturalWidth,img.naturalHeight)}
   finally{URL.revokeObjectURL(url)}}
  catch(e){let bmp;
   try{bmp=await createImageBitmap(blob,{imageOrientation:'from-image'})}
   catch(e2){bmp=await createImageBitmap(blob)}
-  const c=drawScaled(bmp,bmp.width,bmp.height);if(bmp.close)bmp.close();return c}}
+  const c=await drawScaled(bmp,bmp.width,bmp.height);if(bmp.close)bmp.close();return c}}
 async function makeThumb(blob){const src=blob&&blob.width&&blob.getContext?blob:await decodeToCanvas(blob,640);
  const s=Math.min(1,320/src.width);
  const c=document.createElement('canvas');c.width=Math.round(src.width*s);c.height=Math.round(src.height*s);
@@ -174,19 +194,27 @@ function deepMerge(t,s){for(const k in s){if(s[k]&&typeof s[k]==='object'&&!Arra
 
 /* ---------- image pipeline (traditional signal processing, no AI) ---------- */
 const bmpCache=new Map();
-async function getBitmap(p,needFull=false){
- const key=p.id+(needFull?':full':'');
+async function getBitmap(p,needFull=false,maxDim=0){
+ const cap=maxDim||(needFull?8000:2048);
+ const key=p.id+':'+cap;
  if(bmpCache.has(key))return bmpCache.get(key);
- let c=null,lastErr=null;
- const sources=needFull?[p.blob,p.preview]:[p.preview,p.blob];
+ let best=null,lastErr=null;
+ const origLong=Math.max(p.w||0,p.h||0);
+ const want=Math.min(cap,origLong||cap);
+ // Above the stored 2048 preview, decode the original file directly so
+ // 2K/4K previews are real pixels, never an upscaled small proxy.
+ const sources=cap>2048?[p.blob,p.preview]:[p.preview,p.blob];
  for(const src of sources){if(!src)continue;
-  try{c=await decodeToCanvas(src,needFull?8000:2048);
-   if(canvasSampleMax(c)>2)break;c=null}
-  catch(e){lastErr=e;c=null}}
- if(!c&&p.thumb){try{const r=await fetch(p.thumb);c=await decodeToCanvas(await r.blob(),640);
+  try{const c=await decodeToCanvas(src,cap);
+   if(canvasSampleMax(c)>2){best=c;
+    if(Math.max(c.width,c.height)>=want-1)break}}
+  catch(e){lastErr=e}}
+ if(!best&&p.thumb){try{const r=await fetch(p.thumb);best=await decodeToCanvas(await r.blob(),640);
    p._fallbackNote='原圖解碼失敗，已顯示縮圖預覽'}catch(e){lastErr=e}}
- if(!c)throw lastErr||new Error('照片解碼失敗');
- bmpCache.set(key,c);return c}
+ if(!best)throw lastErr||new Error('照片解碼失敗');
+ // keep cache small: full-res bitmaps are heavy on iOS
+ if(bmpCache.size>6)bmpCache.clear();
+ bmpCache.set(key,best);return best}
 function curveLUT(pts){const lut=new Uint8ClampedArray(256);const P=[...pts].sort((a,b)=>a[0]-b[0]);
  // monotone cubic Hermite (Fritsch-Carlson): identity stays identity
  const n=P.length,dx=[],dy=[],m=[];
@@ -396,7 +424,7 @@ async function renderDragFast(p,maxDim){
     st.lens.distortion||st.lens.caR||st.lens.caB)return null;
  const key=p.id+'|'+maxDim+'|'+JSON.stringify([st.crop,st.transform,st.lens.vignette]);
  if(!_dragBase||_dragBase.key!==key){
-  const bmp=await getBitmap(p,false),cr=st.crop;
+  const bmp=await getBitmap(p,false,maxDim),cr=st.crop;
   let w=Math.round(bmp.width*cr.w),h=Math.round(bmp.height*cr.h);
   const sc=Math.min(1,maxDim/Math.max(w,h));w=Math.max(1,Math.round(w*sc));h=Math.max(1,Math.round(h*sc));
   const c=document.createElement('canvas');c.width=w;c.height=h;
@@ -409,7 +437,7 @@ async function renderDragFast(p,maxDim){
  applySettings(d.out.data,d.w,d.h,st,false,true);
  d.ctx.putImageData(d.out,0,0);return d.canvas}
 async function renderPhoto(p,maxDim=1600,settingsOverride=null,before=false,fast=false){
- const bmp=await getBitmap(p,maxDim>2048),st=settingsOverride||p.settings;
+ const bmp=await getBitmap(p,maxDim>2048,maxDim),st=settingsOverride||p.settings;
  const cr=before?defaultSettings().crop:st.crop;
  let w=Math.round(bmp.width*cr.w),h=Math.round(bmp.height*cr.h);
  const s=Math.min(1,maxDim/Math.max(w,h));w=Math.max(1,Math.round(w*s));h=Math.max(1,Math.round(h*s));
@@ -632,9 +660,9 @@ function scheduleRender(){if(renderInFlight){renderPending=true;return}
  if(renderQueued)return;renderQueued=true;
  requestAnimationFrame(()=>{renderQueued=false;renderDevelopCanvas()})}
 let devSeq=0;
-function previewMaxDim(){const stage=$('#stage');
- const dispW=stage?stage.clientWidth:900;
- return S.dragging?clamp(Math.round(dispW*1.35),400,512):1280}
+function previewMaxDim(p){const q=qualityPx();
+ if(!q)return Math.max(p?.w||0,p?.h||0)||8000; // 4K: full original
+ return q}
 // The visible canvas is never resized/cleared while dragging: it keeps a
 // fixed backing size fitted to the stage, and each completed offscreen
 // proxy frame is drawn into it scaled. Resizing a canvas clears it, and
@@ -650,7 +678,7 @@ function fitViewCanvas(cv,c){
  if(cssH>availH){cssH=availH;cssW=cssH*aspect}
  const dpr=Math.min(2,window.devicePixelRatio||1);
  let bw=Math.round(cssW*dpr),bh=Math.round(cssH*dpr);
- const cap=1500,sc=Math.min(1,cap/Math.max(bw,bh));bw=Math.max(2,Math.round(bw*sc));bh=Math.max(2,Math.round(bh*sc));
+ const cap=Math.max(1500,Math.max(c.width,c.height)),sc=Math.min(1,cap/Math.max(bw,bh));bw=Math.max(2,Math.round(bw*sc));bh=Math.max(2,Math.round(bh*sc));
  cv.style.width=Math.round(cssW)+'px';cv.style.height=Math.round(cssH)+'px';
  if(Math.abs(cv.width-bw)>4||Math.abs(cv.height-bh)>4){
   cv.width=bw;cv.height=bh;
@@ -678,14 +706,14 @@ async function renderDevelopCanvas(before=false){const p=cur();const cv=$('#view
  try{
   const fast=!!S.dragging&&!before;
   let c;
-  try{c=fast?await renderDragFast(p,previewMaxDim()):null;
-   if(!c)c=await renderPhoto(p,before?1500:previewMaxDim(),null,before,fast)}
-  catch(e){bmpCache.delete(p.id);_dragBase=null; // iOS may purge decoded bitmaps; re-decode once
-   c=await renderPhoto(p,before?1500:previewMaxDim(),null,before,fast)}
+  try{c=fast?await renderDragFast(p,previewMaxDim(p)):null;
+   if(!c)c=await renderPhoto(p,previewMaxDim(p),null,before,fast)}
+  catch(e){bmpCache.clear();_dragBase=null; // iOS may purge decoded bitmaps; re-decode once
+   c=await renderPhoto(p,previewMaxDim(p),null,before,fast)}
   if(seq!==devSeq||cur()!==p)return;
   lastCanvas=c;lastCanvasPhoto=p.id;
   const live=$('#view');if(!live)return;
-  paintFrame(live,c);live.dataset.painted='1';
+  paintFrame(live,c);live.dataset.painted='1';live.dataset.previewW=c.width;live.dataset.previewH=c.height;live.dataset.quality=S.previewQuality;updateStatus();
   if(p._fallbackNote&&!p._fallbackShown){p._fallbackShown=true;toast(p._fallbackNote)}
   if(!fast){const hist=$('#hist');if(hist)drawHistogram(hist,c,true);positionOverlay()}
  }catch(e){
@@ -984,6 +1012,9 @@ function renderDevelop(){const p=cur();
  if(!p){$('#panelAdjust').innerHTML='<div class="small">先匯入並選一張照片</div>';return}
  const st=p.settings;const ex=p.exif||{};
  $('#panelAdjust').innerHTML=`<div class="histWrap"><canvas id="hist"></canvas>
+ <div class="qualityRow"><span class="qualityLabel">${icon('scan')}<span>畫質</span></span>
+ <div class="qualitySeg" role="group" aria-label="預覽畫質">${QUALITIES.map(([n])=>
+  `<button data-quality="${n}" class="${S.previewQuality===n?'on':''}" aria-pressed="${S.previewQuality===n}">${n}</button>`).join('')}</div></div>
  <div class="histMeta"><b>${esc(p.name)}</b><br>${p.w}×${p.h}${ex.iso?' · ISO '+ex.iso:''}${ex.fNumber?' · f/'+ex.fNumber.toFixed(1):''}${ex.exposureTime?' · '+(ex.exposureTime>=1?ex.exposureTime+'s':'1/'+Math.round(1/ex.exposureTime)+'s'):''}${ex.focalLength?' · '+Math.round(ex.focalLength)+'mm':''}</div></div>
  <h3>基本</h3>
  ${S_('色溫','temp',-100,100)}${S_('色調','tint',-100,100)}
@@ -1047,6 +1078,13 @@ function renderDevelop(){const p=cur();
  <h3>軟打樣</h3>${S_('紙白模擬','proofPaper',0,100)}${S_('色域壓縮','proofGamut',0,100)}
 `;
  bindSliders($('#panelAdjust'));
+ $$('#panelAdjust [data-quality]').forEach(b=>b.onclick=()=>{
+  S.previewQuality=b.dataset.quality;
+  try{localStorage.setItem('photolabs-quality',S.previewQuality)}catch(e){}
+  _dragBase=null;lastCanvas=null;
+  $$('#panelAdjust [data-quality]').forEach(x=>{x.classList.toggle('on',x===b);
+   x.setAttribute('aria-pressed',x===b?'true':'false')});
+  updateStatus();renderDevelopCanvas()});
  $$('#panelTools [data-profile]').forEach(el=>el.onclick=()=>{pushHistory('設定檔');
   p.settings.profile=el.dataset.profile;savePhoto(p);render()});
  const allPresets=BUILTIN_PRESETS.concat(S.presets);
@@ -1282,7 +1320,7 @@ function openExport(presetFormat){const list=selected().length?selected():cur()?
    wmFile=$('#exWmImg').files[0],withMeta=$('#exMeta').checked,share=$('#exShare').checked;
   dlg.close();toast('匯出中…');const shareFiles=[];
   for(const p of list.filter(x=>x.type==='photo')){
-   let c=await renderPhoto(p,size>0?size:6000);
+   let c=await renderPhoto(p,size>0?size:Math.max(p.w||0,p.h||0)||8000);
    if(sharp){const id=c.getContext('2d').getImageData(0,0,c.width,c.height);
     unsharp(id.data,c.width,c.height,sharp,0);c.getContext('2d').putImageData(id,0,0)}
    const ctx=c.getContext('2d');
@@ -1353,6 +1391,9 @@ function updateStatus(){const p=cur();
  const name=$('#stName'),sel=$('#stSel'),mod=$('#stModule');if(!name)return;
  name.textContent=p?`${p.name}　${p.w}×${p.h}`:'尚未選取照片';
  sel.textContent=S.photos.length?`已選 ${S.sel.size} / 共 ${S.photos.length} 張`:'';
+ const pv=$('#view');
+ if(S.module==='develop'&&p)sel.textContent+=`　畫質 ${S.previewQuality}`+
+  (pv&&pv.dataset.previewW?` ${pv.dataset.previewW}×${pv.dataset.previewH}`:'');
  const mm=MODULES.find(m=>m[0]===S.module);mod.innerHTML=mm?il(mm[2],mm[1]):''}
 function afterRender(){makeCollapsible($('#panelTools'));makeCollapsible($('#panelAdjust'));syncHistoryButtons();
  updateFilmstrip();updateStatus()}
@@ -1409,7 +1450,7 @@ let resizeTimer=null;
 addEventListener('resize',()=>{positionOverlay();clearTimeout(resizeTimer);
  resizeTimer=setTimeout(()=>{if(S.module==='develop'){drawCurve();renderDevelopCanvas()}},200)});
 if('serviceWorker'in navigator&&location.protocol.startsWith('http'))
- navigator.serviceWorker.register('sw.js?v=8',{updateViaCache:'none'}).catch(()=>{});
+ navigator.serviceWorker.register('sw.js?v=9',{updateViaCache:'none'}).catch(()=>{});
 function bootDone(){window.__photolabsBooted=true;const b=$('#boot');if(b){if(b.remove)b.remove();else if(b.style)b.style.display='none'}}
 try{render();bootDone()}catch(e){if(window.bootError)bootError(e.message);throw e}
 Promise.race([loadCatalog(),new Promise((_,rej)=>setTimeout(()=>rej(new Error('目錄開啟逾時')),5000))])
