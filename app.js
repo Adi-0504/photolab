@@ -103,9 +103,35 @@ async function decodeTIFF(file){const buf=await file.arrayBuffer();const ifds=UT
  const f=ifds[0],rgba=UTIF.toRGBA8(f),c=document.createElement('canvas');c.width=f.width;c.height=f.height;
  const ctx=c.getContext('2d'),id=ctx.createImageData(f.width,f.height);id.data.set(rgba);ctx.putImageData(id,0,0);
  return{blob:await new Promise(r=>c.toBlob(r,'image/png')),w:f.width,h:f.height,rawMode:'TIFF（UTIF 解碼）'}}
-async function makeThumb(blob){const bmp=await createImageBitmap(blob);const s=Math.min(1,320/bmp.width);
- const c=document.createElement('canvas');c.width=Math.round(bmp.width*s);c.height=Math.round(bmp.height*s);
- c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.8)}
+/* Decode via HTMLImageElement first: Safari applies EXIF orientation for
+   <img> and handles IndexedDB blobs more reliably than createImageBitmap,
+   which on iOS can return a bitmap that draws as transparent/black for
+   large portrait JPEGs (filmstrip thumb fine, Develop canvas black).
+   Always downscale to a proxy canvas immediately; never cache full-size
+   bitmaps (iOS purges them under memory pressure). */
+async function decodeToCanvas(blob,maxDim=2048){
+ const drawScaled=(src,sw,sh)=>{const sc=Math.min(1,maxDim/Math.max(sw,sh));
+  const c=document.createElement('canvas');
+  c.width=Math.max(1,Math.round(sw*sc));c.height=Math.max(1,Math.round(sh*sc));
+  c.getContext('2d',{willReadFrequently:true}).drawImage(src,0,0,c.width,c.height);c._fullW=sw;c._fullH=sh;return c};
+ try{const url=URL.createObjectURL(blob);const img=new Image();
+  try{img.src=url;if(img.decode)await img.decode();
+   else await new Promise((res,rej)=>{img.onload=res;img.onerror=rej});
+   if(!img.naturalWidth)throw new Error('naturalWidth 0');
+   return drawScaled(img,img.naturalWidth,img.naturalHeight)}
+  finally{URL.revokeObjectURL(url)}}
+ catch(e){let bmp;
+  try{bmp=await createImageBitmap(blob,{imageOrientation:'from-image'})}
+  catch(e2){bmp=await createImageBitmap(blob)}
+  const c=drawScaled(bmp,bmp.width,bmp.height);if(bmp.close)bmp.close();return c}}
+async function makeThumb(blob){const src=blob&&blob.width&&blob.getContext?blob:await decodeToCanvas(blob,640);
+ const s=Math.min(1,320/src.width);
+ const c=document.createElement('canvas');c.width=Math.round(src.width*s);c.height=Math.round(src.height*s);
+ c.getContext('2d').drawImage(src,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.8)}
+function canvasSampleMax(c){try{const d=c.getContext('2d',{willReadFrequently:true})
+  .getImageData(0,0,c.width,c.height).data;let mx=0;
+  for(let i=0;i<d.length;i+=1600){mx=Math.max(mx,d[i],d[i+1],d[i+2]);if(mx>24)return mx}
+  return mx}catch(e){return -1}}
 async function sha256(buf){const h=await crypto.subtle.digest('SHA-256',buf);
  return[...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join('')}
 let importSeq=0;
@@ -113,18 +139,25 @@ async function importFiles(files){let added=0,skipped=0,failed=[];
  for(const file of files){try{const ext=extOf(file.name),isVideo=file.type.startsWith('video/');
   const buf=await file.arrayBuffer(),hash=await sha256(buf);
   if(S.importOpts.skipDup&&S.photos.some(p=>p.hash===hash)){skipped++;continue}
-  let blob=file,w=0,h=0,rawMode='',meta={};
+  let blob=file,w=0,h=0,rawMode='',meta={},previewBlob=null;
   if(RAW_EXT.includes(ext)){const r=await decodeRAW(file);blob=r.blob;w=r.w;h=r.h;rawMode=r.rawMode;meta=r.meta||{}}
   else if(ext==='tif'||ext==='tiff'){const r=await decodeTIFF(file);blob=r.blob;w=r.w;h=r.h;rawMode=r.rawMode}
   else if(isVideo){blob=file}
-  else{const bmp=await createImageBitmap(file);w=bmp.width;h=bmp.height}
+  else{const pc=await decodeToCanvas(file,2048);w=pc._fullW||pc.width;h=pc._fullH||pc.height;
+   // oriented full dims from EXIF pixel size when larger than proxy
+   previewBlob=await new Promise(r=>pc.toBlob(r,'image/jpeg',.88))}
   const exif=isVideo?{}:parseEXIF(buf);
+  if(!isVideo&&exif.pixelW&&exif.pixelH){const swap=(exif.orientation>=5&&exif.orientation<=8);
+   const pw=swap?Math.min(exif.pixelW,exif.pixelH):exif.pixelW;
+   const ph=swap?Math.max(exif.pixelW,exif.pixelH):exif.pixelH;
+   if(pw>=w&&ph>=h&&(pw>w||ph>h)&&(w===0||Math.abs(pw/ph-w/h)<.02)){w=pw;h=ph}}
   let name=file.name;if(S.importOpts.rename)name=S.importOpts.rename.replace('{n}',String(++importSeq).padStart(4,'0')).replace('{name}',file.name.replace(/\.[^.]+$/,''))+'.'+ext;
   const settings=defaultSettings();
   const pr=BUILTIN_PRESETS.concat(S.presets).find(p=>p.name===S.importOpts.preset);
   if(pr)deepMerge(settings,structuredClone(pr.s));
   const p={id:uid(),name,origName:file.name,folder:(file.webkitRelativePath||'').split('/').slice(0,-1).join('/')||'（本機）',
-   type:isVideo?'video':'photo',ext,size:file.size,w,h,hash,blob,thumb:isVideo?'':await makeThumb(blob),
+   type:isVideo?'video':'photo',ext,size:file.size,w,h,hash,blob,preview:previewBlob,
+   thumb:isVideo?'':await makeThumb(previewBlob||blob),
    rating:0,flag:0,label:'',keywords:S.importOpts.keywords?S.importOpts.keywords.split(/[,，]/).map(s=>s.trim()).filter(Boolean):[],
    collections:[],title:'',caption:exif.description||'',creator:S.importOpts.creator||exif.artist||'',
    copyright:S.importOpts.copyright||exif.copyright||'',exif,rawMode,settings,snapshots:[],history:[],
@@ -141,8 +174,19 @@ function deepMerge(t,s){for(const k in s){if(s[k]&&typeof s[k]==='object'&&!Arra
 
 /* ---------- image pipeline (traditional signal processing, no AI) ---------- */
 const bmpCache=new Map();
-async function getBitmap(p){if(bmpCache.has(p.id))return bmpCache.get(p.id);
- const b=await createImageBitmap(p.blob);bmpCache.set(p.id,b);return b}
+async function getBitmap(p,needFull=false){
+ const key=p.id+(needFull?':full':'');
+ if(bmpCache.has(key))return bmpCache.get(key);
+ let c=null,lastErr=null;
+ const sources=needFull?[p.blob,p.preview]:[p.preview,p.blob];
+ for(const src of sources){if(!src)continue;
+  try{c=await decodeToCanvas(src,needFull?8000:2048);
+   if(canvasSampleMax(c)>2)break;c=null}
+  catch(e){lastErr=e;c=null}}
+ if(!c&&p.thumb){try{const r=await fetch(p.thumb);c=await decodeToCanvas(await r.blob(),640);
+   p._fallbackNote='原圖解碼失敗，已顯示縮圖預覽'}catch(e){lastErr=e}}
+ if(!c)throw lastErr||new Error('照片解碼失敗');
+ bmpCache.set(key,c);return c}
 function curveLUT(pts){const lut=new Uint8ClampedArray(256);const P=[...pts].sort((a,b)=>a[0]-b[0]);
  // monotone cubic Hermite (Fritsch-Carlson): identity stays identity
  const n=P.length,dx=[],dy=[],m=[];
@@ -320,13 +364,19 @@ function maskAlpha(mask,w,h,baseData){const a=new Float32Array(w*h);
  if(mask.invert)for(let i=0;i<a.length;i++)a[i]=1-a[i];
  return a}
 async function renderPhoto(p,maxDim=1600,settingsOverride=null,before=false,fast=false){
- const bmp=await getBitmap(p),st=settingsOverride||p.settings;
+ const bmp=await getBitmap(p,maxDim>2048),st=settingsOverride||p.settings;
  const cr=before?defaultSettings().crop:st.crop;
  let w=Math.round(bmp.width*cr.w),h=Math.round(bmp.height*cr.h);
  const s=Math.min(1,maxDim/Math.max(w,h));w=Math.max(1,Math.round(w*s));h=Math.max(1,Math.round(h*s));
- const c=document.createElement('canvas');c.width=w;c.height=h;const ctx=c.getContext('2d');
+ const c=document.createElement('canvas');c.width=w;c.height=h;
+ const ctx=c.getContext('2d',{willReadFrequently:true});
  ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);
  drawTransformed(ctx,bmp,w,h,before?defaultSettings():st);
+ if(canvasSampleMax(c)<=2){ // source drew black/transparent: draw directly, never ship black
+  ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);ctx.drawImage(bmp,0,0,w,h);
+  if(canvasSampleMax(c)<=2&&p.thumb){try{const r=await fetch(p.thumb);
+    const tc=await decodeToCanvas(await r.blob(),1600);
+    ctx.drawImage(tc,0,0,w,h);p._fallbackNote='預覽渲染異常，已顯示原圖預覽'}catch(e){}}}
  if(before)return c;
  const id=ctx.getImageData(0,0,w,h);applySettings(id.data,w,h,st,false,fast);ctx.putImageData(id,0,0);
  // masks: local adjustments composited
@@ -500,6 +550,13 @@ async function renderDevelopCanvas(before=false){const p=cur();const cv=$('#view
  if(renderInFlight){renderPending=true;return}
  // repaint last good frame immediately if this is a fresh canvas element
  if(lastCanvas&&lastCanvasPhoto===p.id&&!cv.dataset.painted){paintFrame(cv,lastCanvas);cv.dataset.painted='1'}
+ else if(!cv.dataset.painted&&p.thumb){ // never leave default 300x150 black canvas
+  const ph=document.createElement('canvas');
+  const asp=(p.w&&p.h)?p.w/p.h:0.75;ph.width=600;ph.height=Math.round(600/asp);
+  const im=new Image();im.onload=()=>{if(cur()!==p)return;
+   ph.getContext('2d').drawImage(im,0,0,ph.width,ph.height);
+   const live=$('#view');if(live&&!live.dataset.painted)paintFrame(live,ph)};
+  im.src=p.thumb}
  renderInFlight=true;
  const seq=++devSeq;
  try{
@@ -512,12 +569,17 @@ async function renderDevelopCanvas(before=false){const p=cur();const cv=$('#view
   lastCanvas=c;lastCanvasPhoto=p.id;
   const live=$('#view');if(!live)return;
   paintFrame(live,c);live.dataset.painted='1';
+  if(p._fallbackNote&&!p._fallbackShown){p._fallbackShown=true;toast(p._fallbackNote)}
   const hist=$('#hist');if(hist)drawHistogram(hist,c,!fast);
   positionOverlay();
  }catch(e){
   // keep last good frame on screen; never blank the photo on error
   const live=$('#view');
   if(live&&lastCanvas&&lastCanvasPhoto===p.id)paintFrame(live,lastCanvas);
+  else if(live&&p.thumb){const im=new Image();im.onload=()=>{
+    const ph=document.createElement('canvas');ph.width=im.naturalWidth;ph.height=im.naturalHeight;
+    ph.getContext('2d').drawImage(im,0,0);paintFrame(live,ph);live.dataset.painted='1'};
+   im.src=p.thumb;toast('預覽渲染失敗，已顯示原圖預覽')}
   console.warn('renderDevelopCanvas',e);
  }finally{renderInFlight=false;
   if(renderPending){renderPending=false;scheduleRender()}}}
