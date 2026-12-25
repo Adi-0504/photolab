@@ -27,4 +27,5 @@ python3 -m http.server 8765
 ## 線上版
 - Production：https://photolabs-three.vercel.app （Vercel Hobby，2026-12-25 部署）
 - 部署別名：https://photolabs-akaidady2020-7696s-projects.vercel.app
-- GitHub repo 待建立（連接器無法代建，需 Adi 建 repo 並授權後 push）
+- GitHub repo：https://github.com/Adi-0504/photolab
+- Live：https://photolabs-three.vercel.app

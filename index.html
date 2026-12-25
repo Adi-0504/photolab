@@ -11,20 +11,32 @@
 <body>
 <header>
   <div class="logo">photolabs <span>PHOTO EDITOR</span></div>
-  <nav id="modules"></nav>
-  <div style="flex:1"></div>
-  <button id="btnImport">匯入照片</button>
-  <button id="btnImportFolder">匯入資料夾</button>
-  <button id="btnExport">匯出</button>
-  <button id="btnCatalog">目錄</button>
+  <div class="headBtns">
+    <button id="btnImport">匯入照片</button>
+    <button id="btnImportFolder">匯入資料夾</button>
+    <button id="btnExport">匯出</button>
+    <button id="btnCatalog">目錄</button>
+  </div>
+  <div class="spacer"></div>
+  <nav id="modules" aria-label="模組"></nav>
   <input type="file" id="fileInput" multiple accept="image/*,video/*,.cr2,.cr3,.nef,.arw,.dng,.raf,.orf,.rw2,.pef,.srw,.tif,.tiff" class="hidden">
   <input type="file" id="folderInput" webkitdirectory multiple class="hidden">
 </header>
 <main>
-  <aside id="left"></aside>
+  <aside id="left" aria-label="左面板"></aside>
   <section class="stage" id="stage"></section>
-  <aside class="right" id="right"></aside>
+  <aside class="right" id="right" aria-label="右面板"></aside>
 </main>
+<footer id="filmstrip" aria-label="底片列"></footer>
+<div id="statusbar">
+  <span id="stName">尚未選取照片</span>
+  <span id="stSel"></span>
+  <span id="stModule"></span>
+</div>
+<div id="mobileToggles">
+  <button id="tglLeft" aria-label="開關左面板">左面板</button>
+  <button id="tglRight" aria-label="開關右面板">右面板</button>
+</div>
 <div id="dropHint">放開以匯入照片</div>
 <div id="toast"></div>
 <dialog id="dlg"></dialog>
