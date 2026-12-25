@@ -110,7 +110,7 @@ h3.panel-head .tri{width:14px;flex:none;font-size:9px;color:#8a8a8a}
 input.val::-webkit-outer-spin-button,input.val::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 input.val{-moz-appearance:textfield;appearance:textfield}
 input[type=range]{-webkit-appearance:none;appearance:none;background:transparent;height:38px;
-  border:none;padding:0;cursor:pointer;touch-action:pan-y}
+  border:none;padding:0;cursor:pointer;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 input[type=range]::-webkit-slider-runnable-track{height:6px;background:#585858;border-radius:3px}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;border-radius:50%;
   background:#e8e8e8;border:2px solid #1c1c1c;margin-top:-9px;box-shadow:0 1px 5px #000a}
@@ -142,7 +142,7 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;bac
 /* canvas */
 #canvasWrap{flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;
   position:relative;background:var(--bg);padding:18px;min-height:0}
-#view{max-width:100%;max-height:100%;box-shadow:0 6px 32px #000a}
+#view{display:block;max-width:100%;max-height:100%;box-shadow:0 6px 32px #000a;background:#1e1e1e}
 #overlay{position:absolute;cursor:crosshair}
 #mapCanvas{flex:1;width:100%;min-height:0;background:#141a20;cursor:crosshair}
 

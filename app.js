@@ -431,6 +431,8 @@ function savePhotoDebounced(p){pendingSave=p;clearTimeout(saveTimer);
  saveTimer=setTimeout(()=>{if(pendingSave)savePhoto(pendingSave);pendingSave=null},700)}
 function flushSave(){clearTimeout(saveTimer);if(pendingSave){savePhoto(pendingSave);pendingSave=null}}
 addEventListener('visibilitychange',()=>{if(document.hidden)flushSave()});
+addEventListener('pointerup',()=>{if(S.dragging){S.dragging=false;flushSave();const p=cur();if(p)savePhoto(p);scheduleRender()}});
+addEventListener('pointercancel',()=>{if(S.dragging){S.dragging=false;flushSave();scheduleRender()}});
 function bindSliders(root){root.querySelectorAll('input[type=range][data-bind]').forEach(inp=>{
  const val=inp.parentElement.querySelector('.val');
  inp.addEventListener('pointerdown',()=>{S.dragging=true});
@@ -461,27 +463,64 @@ function undo(){const p=cur();if(!p||!S.history.length)return;
 function redo(){const p=cur();if(!p||!S.future.length)return;
  S.history.push(JSON.stringify(p.settings));p.settings=JSON.parse(S.future.pop());
  savePhoto(p);render()}
-let renderQueued=false,renderInFlight=false,lastCanvas=null;
-function scheduleRender(){if(renderQueued)return;renderQueued=true;
+let renderQueued=false,renderInFlight=false,renderPending=false,lastCanvas=null,lastCanvasPhoto=null;
+function scheduleRender(){if(renderInFlight){renderPending=true;return}
+ if(renderQueued)return;renderQueued=true;
  requestAnimationFrame(()=>{renderQueued=false;renderDevelopCanvas()})}
 let devSeq=0;
 function previewMaxDim(){const stage=$('#stage');
  const dispW=stage?stage.clientWidth:900;
  return S.dragging?clamp(Math.round(dispW*1.3),520,980):1500}
+// The visible canvas is never resized/cleared while dragging: it keeps a
+// fixed backing size fitted to the stage, and each completed offscreen
+// proxy frame is drawn into it scaled. Resizing a canvas clears it, and
+// on iOS Safari that clear can paint before the redraw, blanking the
+// photo mid-drag. The last good frame also stays up if a render fails.
+function fitViewCanvas(cv,c){
+ const wrap=$('#canvasWrap');if(!wrap)return;
+ const availW=Math.max(50,wrap.clientWidth-16),availH=Math.max(50,wrap.clientHeight-16);
+ const aspect=c.width/c.height;
+ let cssW=availW,cssH=cssW/aspect;
+ if(cssH>availH){cssH=availH;cssW=cssH*aspect}
+ const dpr=Math.min(2,window.devicePixelRatio||1);
+ let bw=Math.round(cssW*dpr),bh=Math.round(cssH*dpr);
+ const cap=1500,sc=Math.min(1,cap/Math.max(bw,bh));bw=Math.max(2,Math.round(bw*sc));bh=Math.max(2,Math.round(bh*sc));
+ cv.style.width=Math.round(cssW)+'px';cv.style.height=Math.round(cssH)+'px';
+ if(Math.abs(cv.width-bw)>4||Math.abs(cv.height-bh)>4){
+  cv.width=bw;cv.height=bh;
+  if(lastCanvas)cv.getContext('2d').drawImage(lastCanvas,0,0,cv.width,cv.height);
+ }
+}
+function paintFrame(cv,c){
+ fitViewCanvas(cv,c);
+ cv.getContext('2d').drawImage(c,0,0,cv.width,cv.height);
+ cv.style.transform=`scale(${S.zoom}) translate(${S.pan.x}px,${S.pan.y}px)`;
+}
 async function renderDevelopCanvas(before=false){const p=cur();const cv=$('#view');if(!p||!cv)return;
- if(renderInFlight&&!before){scheduleRender();return}
+ if(renderInFlight){renderPending=true;return}
+ // repaint last good frame immediately if this is a fresh canvas element
+ if(lastCanvas&&lastCanvasPhoto===p.id&&!cv.dataset.painted){paintFrame(cv,lastCanvas);cv.dataset.painted='1'}
  renderInFlight=true;
  const seq=++devSeq;
  try{
   const fast=!!S.dragging&&!before;
-  const c=await renderPhoto(p,before?1500:previewMaxDim(),null,before,fast);
-  if(seq!==devSeq)return;lastCanvas=c;
-  if(cv.width!==c.width||cv.height!==c.height){cv.width=c.width;cv.height=c.height}
-  cv.getContext('2d').drawImage(c,0,0);
-  cv.style.transform=`scale(${S.zoom}) translate(${S.pan.x}px,${S.pan.y}px)`;
+  let c;
+  try{c=await renderPhoto(p,before?1500:previewMaxDim(),null,before,fast)}
+  catch(e){bmpCache.delete(p.id); // iOS may purge decoded bitmaps; re-decode once
+   c=await renderPhoto(p,before?1500:previewMaxDim(),null,before,fast)}
+  if(seq!==devSeq||cur()!==p)return;
+  lastCanvas=c;lastCanvasPhoto=p.id;
+  const live=$('#view');if(!live)return;
+  paintFrame(live,c);live.dataset.painted='1';
   const hist=$('#hist');if(hist)drawHistogram(hist,c,!fast);
   positionOverlay();
- }finally{renderInFlight=false}}
+ }catch(e){
+  // keep last good frame on screen; never blank the photo on error
+  const live=$('#view');
+  if(live&&lastCanvas&&lastCanvasPhoto===p.id)paintFrame(live,lastCanvas);
+  console.warn('renderDevelopCanvas',e);
+ }finally{renderInFlight=false;
+  if(renderPending){renderPending=false;scheduleRender()}}}
 function positionOverlay(){const cv=$('#view'),ov=$('#overlay');if(!cv||!ov)return;
  const r=cv.getBoundingClientRect(),wrap=$('#canvasWrap').getBoundingClientRect();
  ov.width=r.width;ov.height=r.height;ov.style.left=(r.left-wrap.left)+'px';ov.style.top=(r.top-wrap.top)+'px';
@@ -895,11 +934,11 @@ function maskAdjHTML(m,i){const a=m.adj;
   +row('飽和度','saturation',-100,100)+row('清晰度','clarity',-100,100)+row('去朦朧','dehaze',-100,100)}
 function bindMaskAdj(){const p=cur();if(S.activeMask===null)return;
  const m=p.settings.masks[S.activeMask];if(!m)return;
- $$('[data-maskadj]').forEach(inp=>inp.oninput=()=>{m.adj[inp.dataset.maskadj]=parseFloat(inp.value);
+ $$('[data-maskadj]').forEach(inp=>{inp.oninput=()=>{m.adj[inp.dataset.maskadj]=parseFloat(inp.value);
   inp.parentElement.querySelector('.val').textContent=inp.value;
-  pushHistoryThrottled('遮色片調整');scheduleRender();savePhotoDebounced(p)});
+  pushHistoryThrottled('遮色片調整');scheduleRender();savePhotoDebounced(p)};
   inp.addEventListener('pointerdown',()=>{S.dragging=true});
-  inp.addEventListener('change',()=>{S.dragging=false;flushSave();savePhoto(p);renderDevelopCanvas()})}
+  inp.addEventListener('change',()=>{S.dragging=false;flushSave();savePhoto(p);renderDevelopCanvas()})})}
 function addMaskComponent(comp){const p=cur();pushHistory('遮色片');
  if(S.activeMask===null||!p.settings.masks[S.activeMask]){
   p.settings.masks.push({components:[comp],invert:false,
@@ -1290,7 +1329,7 @@ let resizeTimer=null;
 addEventListener('resize',()=>{positionOverlay();clearTimeout(resizeTimer);
  resizeTimer=setTimeout(()=>{if(S.module==='develop'){drawCurve();renderDevelopCanvas()}},200)});
 if('serviceWorker'in navigator&&location.protocol.startsWith('http'))
- navigator.serviceWorker.register('sw.js?v=4',{updateViaCache:'none'}).catch(()=>{});
+ navigator.serviceWorker.register('sw.js?v=5',{updateViaCache:'none'}).catch(()=>{});
 function bootDone(){window.__photolabsBooted=true;const b=$('#boot');if(b){if(b.remove)b.remove();else if(b.style)b.style.display='none'}}
 try{render();bootDone()}catch(e){if(window.bootError)bootError(e.message);throw e}
 Promise.race([loadCatalog(),new Promise((_,rej)=>setTimeout(()=>rej(new Error('目錄開啟逾時')),5000))])

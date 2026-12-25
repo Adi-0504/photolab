@@ -26,7 +26,7 @@ python3 -m http.server 8765
 `node tests/unit-test.mjs`（11 項管線/遮色片單元測試）；UI 與 RAW 實測紀錄見 feature-checklist.md，截圖在 tests/。
 
 ## 線上版
-- Production：https://photolabs-three.vercel.app/?v=4 （Vercel Hobby，2026-12-25 部署）
+- Production：https://photolabs-three.vercel.app/?v=5 （Vercel Hobby，2026-12-25 部署）
 - 部署別名：https://photolabs-akaidady2020-7696s-projects.vercel.app
 - GitHub repo：https://github.com/Adi-0504/photolab
 - Live：https://photolabs-three.vercel.app
