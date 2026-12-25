@@ -134,42 +134,69 @@ let _pica=null;
 function picaInst(){if(_pica)return _pica;
  try{if(window.pica)_pica=window.pica({features:['wasm','js']})}catch(e){_pica=null}
  return _pica}
-/* Advanced traditional upscale (no AI): multi-step pica Lanczos3,
-   edge-aware deconvolution-style sharpening with halo clamp, local
-   contrast (large-radius luminance unsharp), fine midtone grain. */
+/* Clean traditional upscale (no AI): edge-preserving denoise BEFORE
+   upscaling (night photos: chroma noise + fine luma noise would
+   otherwise be magnified into crunch), multi-step pica Lanczos3,
+   then only gentle edge sharpening + mild local contrast with tight
+   halo clamp. No grain synthesis: added grain read as dirt on
+   upscaled night shots. Default must look clean, not crunchy. */
+function denoiseBeforeUpscale(src){
+ const w=src.width,h=src.height;
+ const c=document.createElement('canvas');c.width=w;c.height=h;
+ const ctx=c.getContext('2d',{willReadFrequently:true});
+ ctx.drawImage(src,0,0);
+ const id=ctx.getImageData(0,0,w,h),d=id.data;
+ const blur=blurCopy(d,w,h,1);
+ for(let i=0;i<d.length;i+=4){
+  const lum=.2126*d[i]+.7152*d[i+1]+.0722*d[i+2];
+  const bl=.2126*blur[i]+.7152*blur[i+1]+.0722*blur[i+2];
+  const dl=Math.abs(lum-bl);
+  // small luma diff = noise -> smooth; large diff = real edge -> keep
+  const lumMix=.65*(1-clamp((dl-6)/26,0,1));
+  const newLum=lerp(lum,bl,lumMix);
+  for(let ch=0;ch<3;ch++){
+   const chroma=d[i+ch]-lum,bchroma=blur[i+ch]-bl;
+   // chroma noise is the ugly part at night: smooth it harder,
+   // but back off near strong edges to avoid color bleeding
+   const colMix=.8*(1-clamp((dl-10)/40,0,1));
+   d[i+ch]=clamp(newLum+lerp(chroma,bchroma,colMix),0,255)}}
+ ctx.putImageData(id,0,0);return c}
+const _denoisedCache=new WeakMap();
+function denoisedSource(bmp){let c=_denoisedCache.get(bmp);
+ if(!c){c=denoiseBeforeUpscale(bmp);_denoisedCache.set(bmp,c)}return c}
 function enhanceUpscaled(c){
  const w=c.width,h=c.height,ctx=c.getContext('2d',{willReadFrequently:true});
  const id=ctx.getImageData(0,0,w,h),d=id.data;
  const blurS=blurCopy(d,w,h,2),blurL=blurCopy(d,w,h,Math.max(4,Math.round(Math.max(w,h)/240)));
- let seed=22222;const rand=()=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff};
  for(let i=0;i<d.length;i+=4){
   const lum=.2126*d[i]+.7152*d[i+1]+.0722*d[i+2];
   const lumL=.2126*blurL[i]+.7152*blurL[i+1]+.0722*blurL[i+2];
-  const local=clamp((lum-lumL)*.22,-18,18); // local contrast / clarity
-  const mid=1-Math.abs(lum/255-.5)*2; // grain strongest in midtones
-  const grain=(rand()-.5)*7*Math.max(0,mid);
+  const local=clamp((lum-lumL)*.07,-6,6); // mild local contrast only
   for(let ch=0;ch<3;ch++){
    const diff=d[i+ch]-blurS[i+ch];
-   const gate=clamp(Math.abs(diff)/36,0,1); // edge-aware: flat areas untouched
-   const sharp=clamp(diff*.5*gate,-26,26); // halo control
-   d[i+ch]=clamp(d[i+ch]+sharp+local+grain,0,255)}}
+   const gate=clamp((Math.abs(diff)-10)/50,0,1); // only real edges, noise untouched
+   const sharp=clamp(diff*.16*gate,-8,8); // tight halo clamp
+   d[i+ch]=clamp(d[i+ch]+sharp+local,0,255)}}
  ctx.putImageData(id,0,0);return c}
 async function resizeCanvasPica(src,longEdge){
  const t=exportTargetSize(src.width,src.height,longEdge);
  if(t.w===src.width&&t.h===src.height)return src;
  const pi=picaInst();
+ const up=Math.max(t.w,t.h)>Math.max(src.width,src.height);
  const oneStep=async(from,tw,th)=>{
   const c=document.createElement('canvas');c.width=tw;c.height=th;
-  if(pi){try{await pi.resize(from,c,{filter:'lanczos3',unsharpAmount:45,unsharpRadius:.6,unsharpThreshold:2});
+  // no pica unsharp when upscaling: enhanceUpscaled does the only,
+  // gentle sharpening pass; stacking both caused crunchy halos
+  if(pi){try{await pi.resize(from,c,{filter:'lanczos3',unsharpAmount:up?0:45,unsharpRadius:.6,unsharpThreshold:2});
     c._resampler='pica-lanczos3';return c}
    catch(e){window.__picaFallback=String(e&&e.message||e)}}
   const ctx=c.getContext('2d',{willReadFrequently:true});
   ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
   ctx.drawImage(from,0,0,tw,th);c._resampler='canvas';return c};
- const up=Math.max(t.w,t.h)>Math.max(src.width,src.height);
  if(!up)return oneStep(src,t.w,t.h);
- // multi-step: ~1.5x per step keeps edges cleaner than one big jump
- let cur=src;
+ // multi-step: ~1.5x per step keeps edges cleaner than one big jump;
+ // denoise the small source first so noise is not magnified
+ let cur=denoiseBeforeUpscale(src);
  while(Math.max(cur.width,cur.height)*1.5<Math.max(t.w,t.h)){
   const nt=exportTargetSize(cur.width,cur.height,Math.round(Math.max(cur.width,cur.height)*1.5));
   cur=await oneStep(cur,nt.w,nt.h)}
@@ -503,7 +530,9 @@ async function renderPhoto(p,maxDim=1600,settingsOverride=null,before=false,fast
  const c=document.createElement('canvas');c.width=w;c.height=h;
  const ctx=c.getContext('2d',{willReadFrequently:true});
  ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);
- drawTransformed(ctx,bmp,w,h,before?defaultSettings():st);
+ // upscaling a small source: denoise first so night noise is not magnified
+ const srcBmp=(s>1&&!before)?denoisedSource(bmp):bmp;
+ drawTransformed(ctx,srcBmp,w,h,before?defaultSettings():st);
  if(canvasSampleMax(c)<=2){ // source drew black/transparent: draw directly, never ship black
   ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);ctx.drawImage(bmp,0,0,w,h);
   if(canvasSampleMax(c)<=2&&p.thumb){try{const r=await fetch(p.thumb);
