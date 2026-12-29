@@ -1,6 +1,12 @@
 # photolabs
 
-原創獨立專業修圖應用，整合 Lightroom + Lightroom Classic 的功能集概念（非 Adobe 產品，未使用 Adobe 程式碼/素材）。**完全沒有 AI**：所有遮色片、修復、降噪、HDR、全景皆為傳統演算法。
+**免費線上修圖，Lightroom 風格，照片不上傳：https://photolabs-three.vercel.app**
+
+功能介紹與教學：https://photolabs-three.vercel.app/about.html
+
+圖庫／修圖／列印／網頁四個模組，非破壞性編輯、RAW 解碼、局部編輯與高品質匯出，照片只在你的瀏覽器裡處理、不上傳伺服器。AI 只用於放大，其餘皆為傳統演算法。
+
+原創獨立專業修圖應用，整合 Lightroom + Lightroom Classic 的功能集概念（非 Adobe 產品，未使用 Adobe 程式碼/素材）。AI 只用於放大；遮色片、修復、降噪、HDR、全景皆為傳統演算法。
 
 ## 開啟方式
 需要用本機伺服器開啟（RAW WASM Worker 與 PWA 需要 http）：
@@ -30,7 +36,6 @@ python3 -m http.server 8765
 `node tests/unit-test.mjs`（11 項管線/遮色片單元測試）；UI 與 RAW 實測紀錄見 feature-checklist.md，截圖在 tests/。
 
 ## 線上版
-- Production：https://photolabs-three.vercel.app/?v=14 （Vercel Hobby，2026-12-25 部署）
 - 部署別名：https://photolabs-akaidady2020-7696s-projects.vercel.app
 - GitHub repo：https://github.com/Adi-0504/photolab
 - Live：https://photolabs-three.vercel.app
