@@ -1,8 +1,10 @@
-# photolabs
+# Shizuka Photo
 
-**免費線上修圖，Lightroom 風格，照片不上傳：https://photolabs-three.vercel.app**
+（原名 photolabs）
 
-功能介紹與教學：https://photolabs-three.vercel.app/about.html
+**免費線上修圖，Lightroom 風格，照片不上傳：https://shizuka-photo.vercel.app**
+
+功能介紹與教學：https://shizuka-photo.vercel.app/about.html
 
 圖庫／修圖／列印／網頁四個模組，非破壞性編輯、RAW 解碼、局部編輯與高品質匯出，照片只在你的瀏覽器裡處理、不上傳伺服器。AI 只用於放大，其餘皆為傳統演算法。
 
@@ -38,7 +40,7 @@ python3 -m http.server 8765
 ## 線上版
 - 部署別名：https://photolabs-akaidady2020-7696s-projects.vercel.app
 - GitHub repo：https://github.com/Adi-0504/photolab
-- Live：https://photolabs-three.vercel.app
+- Live：https://shizuka-photo.vercel.app
 
 ## MCP
 - Endpoint：https://photolabs-mcp-studio.akaidady2020.workers.dev/mcp （OAuth 允許式，Cloudflare Worker，免費）
