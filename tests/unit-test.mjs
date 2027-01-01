@@ -6,7 +6,7 @@ const sandbox={console,structuredClone,crypto,Blob,URL,TextEncoder,TextDecoder,s
  navigator:{},location:{protocol:'file:'},addEventListener(){},indexedDB:{open:()=>({})},
  ImageData:class{},createImageBitmap:async()=>({width:10,height:10}),prompt:()=>'',confirm:()=>true,alert(){}};
 sandbox.window=sandbox;vm.createContext(sandbox);
-vm.runInContext(src+';globalThis.__t={applySettings,defaultSettings,curveLUT,maskAlpha,parseEXIF,embeddedPreview,rgb2hsl,hsl2rgb,deepMerge,smartMatch};',sandbox);
+vm.runInContext(src+';globalThis.__t={applySettings,defaultSettings,curveLUT,maskAlpha,parseEXIF,embeddedPreview,rgb2hsl,hsl2rgb,deepMerge,smartMatch,restoreDeYellowData,restoreDeFadeData,restoreCleanDustData,restoreScratchMask,restoreOldPhotoData,parseVoiceEdit};',sandbox);
 const t=sandbox.__t;let pass=0,fail=0;const ok=(n,c)=>{c?pass++:fail++;console.log((c?'PASS':'FAIL')+' '+n)};
 // exposure +1 doubles
 let d=new Uint8ClampedArray([100,50,25,255]);let st=t.defaultSettings();st.exposure=1;
@@ -36,4 +36,29 @@ ok('smartMatch rating',t.smartMatch({rating:5,flag:0,label:'',keywords:[],name:'
 // embedded preview extraction
 const jpg=new Uint8Array(30000);jpg[0]=0xFF;jpg[1]=0xD8;jpg[2]=0xFF;jpg[29998]=0xFF;jpg[29999]=0xD9;
 const prev=t.embeddedPreview(jpg.buffer);ok('embedded preview found',prev&&prev.size===30000);
+// old photo restoration: de-yellowing lifts B channel on yellowed gray
+const yw=16,yh=16;const ybuf=new Uint8ClampedArray(yw*yh*4);
+for(let i=0;i<yw*yh;i++){ybuf[i*4]=180;ybuf[i*4+1]=160;ybuf[i*4+2]=95;ybuf[i*4+3]=255}
+const dyRes=t.restoreDeYellowData(ybuf,yw,yh,0.9);
+ok('restore de-yellow lifts blue channel',dyRes.gainB>1.1&&ybuf[2]>95&&ybuf[2]<ybuf[0]+15);
+// old photo restoration: de-fading expands compressed luminance range
+const fbuf=new Uint8ClampedArray(yw*yh*4);
+for(let i=0;i<yw*yh;i++){const v=70+Math.floor(i/(yw*yh)*110);fbuf[i*4]=v;fbuf[i*4+1]=v;fbuf[i*4+2]=v;fbuf[i*4+3]=255}
+const dfRes=t.restoreDeFadeData(fbuf,yw,yh,0.9);
+ok('restore de-fade stretches contrast',dfRes.newLow<dfRes.low&&dfRes.newHigh>dfRes.high&&fbuf[0]<70&&fbuf[(yw*yh-1)*4]>180);
+// old photo restoration: dust speck removal fixes isolated bright dot
+const dbuf=new Uint8ClampedArray(12*12*4);
+for(let i=0;i<12*12;i++){dbuf[i*4]=100;dbuf[i*4+1]=100;dbuf[i*4+2]=100;dbuf[i*4+3]=255}
+const speckIdx=(6*12+6)*4;dbuf[speckIdx]=250;dbuf[speckIdx+1]=250;dbuf[speckIdx+2]=250;
+const dmRes=t.restoreCleanDustData(dbuf,12,12,0.6);
+ok('restore dust removes isolated speck',dmRes.dust>=1&&dbuf[speckIdx]<120);
+// old photo restoration: scratch detection + Telea inpaint repairs vertical bright scratch
+const sw=40,sh=40,sbuf=new Uint8ClampedArray(sw*sh*4);
+for(let i=0;i<sw*sh;i++){sbuf[i*4]=90;sbuf[i*4+1]=90;sbuf[i*4+2]=90;sbuf[i*4+3]=255}
+for(let y=8;y<32;y++){const k=(y*sw+20)*4;sbuf[k]=240;sbuf[k+1]=240;sbuf[k+2]=240}
+const rRes=t.restoreOldPhotoData(sbuf,sw,sh,{deYellow:0,deFade:0,dust:0,scratches:0.6});
+ok('restore scratch detects and inpaints',rRes.scratches>0&&sbuf[(20*sw+20)*4]<130);
+// voice edit trigger for old photo restoration
+const vr=t.parseVoiceEdit('幫我修復這張老照片去泛黃');
+ok('voice edit triggers restore action',vr.actions.includes('restore'));
 console.log(`\n${pass} passed, ${fail} failed`);process.exit(fail?1:0);

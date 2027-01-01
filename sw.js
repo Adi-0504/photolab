@@ -1,9 +1,9 @@
-const C='photolabs-v136';
+const C='photolabs-v137';
 const MODELS='photolabs-models-v2';
 /* Core shell + content pages: precached so the app and its pages work
    offline after the first visit. shell.js is part of the shell. */
-const ASSETS=['./','index.html','style.css?v=136','app.js?v=136','shell.js?v=136',
- 'manifest.webmanifest','icon.svg','vendor/UTIF.js?v=136','vendor/pica.min.js?v=136',
+const ASSETS=['./','index.html','style.css?v=137','app.js?v=137','shell.js?v=137',
+ 'manifest.webmanifest','icon.svg','vendor/UTIF.js?v=137','vendor/pica.min.js?v=137',
  'about.html','guide.html','lightroom-alternative.html','presets.html','privacy.html','en.html','llms.txt'];
 /* Optional: RAW decoder (LibRaw WASM). Added best-effort so a failure
    here never blocks installing the core shell. The AI upscale model is
