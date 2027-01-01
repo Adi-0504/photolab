@@ -42,6 +42,10 @@
    "source": "/(.*)",
    "headers": [
     {
+     "key": "Access-Control-Allow-Origin",
+     "value": "https://shizuka-photo.vercel.app"
+    },
+    {
      "key": "X-Content-Type-Options",
      "value": "nosniff"
     },

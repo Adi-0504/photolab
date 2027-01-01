@@ -32,7 +32,7 @@
 {"@context":"https://schema.org","@graph":[
 {"@type":"WebSite","@id":"https://shizuka-photo.vercel.app/#website","url":"https://shizuka-photo.vercel.app/","name":"Shizuka Photo","alternateName":"Shizuka Photo 免費線上修圖軟體","description":"免費線上修圖軟體（photo editing software），不是動畫或漫畫角色。","inLanguage":["zh-Hant","zh-Hans","en","ja","ko","th","vi"],"publisher":{"@id":"https://shizuka-photo.vercel.app/#org"}},
 {"@type":"Organization","@id":"https://shizuka-photo.vercel.app/#org","name":"Quokka Studio","url":"https://shizuka-photo.vercel.app/"},
-{"@type":["WebApplication","SoftwareApplication"],"@id":"https://shizuka-photo.vercel.app/#app","name":"Shizuka Photo","url":"https://shizuka-photo.vercel.app/","applicationCategory":"MultimediaApplication","applicationSubCategory":"Photo Editor","disambiguatingDescription":"Shizuka Photo is photo editing software (a free online photo editor), not an anime or manga character.","softwareVersion":"1.8.0","isAccessibleForFree":true,"operatingSystem":"Any (web browser)","browserRequirements":"Requires JavaScript","inLanguage":["zh-Hant","zh-Hans","en","ja","ko","th","vi"],"description":"免費、免安裝的線上修圖軟體，Lightroom 風格介面，照片只存在使用者裝置、不上傳。Free browser-based photo editor with Lightroom-style adjustments; photos never leave your device.","offers":{"@type":"Offer","price":"0","priceCurrency":"TWD"},"publisher":{"@id":"https://shizuka-photo.vercel.app/#org"},"featureList":["圖庫、修圖、列印、網頁四個模組","曝光與白平衡調整","曲線與 HSL 調整","色彩分級","細節與裁切","局部調整（圈選、方框、圓框、點選同色）","RAW 解碼（LibRaw WASM）","簡單與進階模式","預設、歷史紀錄、並排比較、批次同步","匯出品質 360p–4K，JPEG/PNG","本機 AI：消除路人、去背換底、選主體、放大，瀏覽器內執行","說話修圖：說一句話就修好","智慧選片：自動挑最好的照片","照片只存在裝置本機（IndexedDB），不上傳","PWA 可安裝、離線可用","深色與淺色模式"]}
+{"@type":["WebApplication","SoftwareApplication"],"@id":"https://shizuka-photo.vercel.app/#app","name":"Shizuka Photo","url":"https://shizuka-photo.vercel.app/","applicationCategory":"MultimediaApplication","applicationSubCategory":"Photo Editor","disambiguatingDescription":"Shizuka Photo is photo editing software (a free online photo editor), not an anime or manga character.","softwareVersion":"1.8.1","isAccessibleForFree":true,"operatingSystem":"Any (web browser)","browserRequirements":"Requires JavaScript","inLanguage":["zh-Hant","zh-Hans","en","ja","ko","th","vi"],"description":"免費、免安裝的線上修圖軟體，Lightroom 風格介面，照片只存在使用者裝置、不上傳。Free browser-based photo editor with Lightroom-style adjustments; photos never leave your device.","offers":{"@type":"Offer","price":"0","priceCurrency":"TWD"},"publisher":{"@id":"https://shizuka-photo.vercel.app/#org"},"featureList":["圖庫、修圖、列印、網頁四個模組","曝光與白平衡調整","曲線與 HSL 調整","色彩分級","細節與裁切","局部調整（圈選、方框、圓框、點選同色）","RAW 解碼（LibRaw WASM）","簡單與進階模式","預設、歷史紀錄、並排比較、批次同步","匯出品質 360p–4K，JPEG/PNG","本機 AI：消除路人、去背換底、選主體、放大，瀏覽器內執行","說話修圖：說一句話就修好","智慧選片：自動挑最好的照片","照片只存在裝置本機（IndexedDB），不上傳","PWA 可安裝、離線可用","深色與淺色模式"]}
 ]}
 </script>
 <link rel="manifest" href="manifest.webmanifest">
@@ -41,7 +41,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Extra+Condensed:wght@200;400&family=Barlow:wght@300;400&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=134">
+<link rel="stylesheet" href="style.css?v=135">
 <style>:root{--boot-bg:#171310;--boot-text:#f0e9dc;--boot-muted:#a89a83;--boot-accent:#e0a458}
 html,body{margin:0;background:var(--boot-bg);color:var(--boot-text);font-family:"Noto Sans TC","Noto Sans SC","Noto Sans JP","Noto Sans KR",system-ui,-apple-system,sans-serif}
 #boot{position:fixed;inset:0;background:var(--boot-bg);color:var(--boot-text);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:999;padding:24px;text-align:center}
@@ -74,7 +74,7 @@ setTimeout(function(){if(!window.__photolabsBooted)bootError('載入時間過長
 <!-- Splash animation is pure CSS (bootIn/bootSpin/bootRing below); no three.js download. -->
 <noscript><div style="padding:24px;max-width:640px;margin:0 auto;line-height:1.8"><h1>Shizuka Photo 免費線上修圖軟體</h1><p>Shizuka Photo 是免費、免安裝的瀏覽器修圖工具，Lightroom 風格介面，包含圖庫、修圖、列印、網頁四個模組，支援曝光、白平衡、曲線、HSL、色彩分級、局部調整與 RAW 解碼，匯出品質 360p–4K。照片只存在你的裝置，不上傳。AI 用於放大、消除、去背與選主體，全部在你的裝置上執行；說話修圖與智慧選片也在本機完成。Shizuka Photo（原名 photolabs）需要 JavaScript 才能運作，請開啟 JavaScript 後重新載入。</p><p><a href="about.html" style="color:#e0a458">關於 Shizuka Photo</a> · <a href="guide.html" style="color:#e0a458">修圖教學</a> · <a href="lightroom-alternative.html" style="color:#e0a458">Lightroom 替代比較</a> · <a href="presets.html" style="color:#e0a458">預設集</a></p></div></noscript>
 <header>
-  <div class="logo">Shizuka Photo <span class="ver">1.8.0</span></div>
+  <div class="logo">Shizuka Photo <span class="ver">1.8.1</span></div>
   <div class="headBtns" id="headBtns"></div>
   <div class="spacer"></div>
   <nav id="modules" aria-label="模組"></nav>
@@ -101,14 +101,14 @@ setTimeout(function(){if(!window.__photolabsBooted)bootError('載入時間過長
 <div id="dropHint">放開以匯入照片</div>
 <div id="toast" role="status" aria-live="polite"></div>
 <dialog id="dlg"></dialog>
-<script src="vendor/UTIF.js?v=134"></script>
-<script src="vendor/pica.min.js?v=134"></script>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@zakisheriff/liquid-glass@5/dist/index.css">
+<script src="vendor/UTIF.js?v=135"></script>
+<script src="vendor/pica.min.js?v=135"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@zakisheriff/liquid-glass@5.0.1/dist/index.css" integrity="sha384-DocA/PFmEhlJ18sQ+UlEuBjCxuFtZiRGo5WI/ybqO+EzSaqBzca9a77q528tDZVW" crossorigin="anonymous">
 <script type="module">
-try{await Promise.race([import('./shell.js?v=134'),new Promise((_,j)=>setTimeout(j,6000))])}
+try{await Promise.race([import('./shell.js?v=135'),new Promise((_,j)=>setTimeout(j,6000))])}
 catch(e){document.getElementById('headBtns').innerHTML='<button id="btnUndo" disabled>上一步</button><button id="btnRedo" disabled>下一步</button><button id="btnReset">重設</button><button id="btnImport">加入照片</button><button id="btnImportFile">加入檔案</button><button id="btnImportFolder">匯入資料夾</button><button id="btnExport" class="primary">匯出</button><button id="btnCatalog">目錄</button><button id="btnUpdate" class="hidden">更新</button><button id="btnSound">音效</button><button id="btnTheme">淺色</button><button id="btnAbout">關於</button>'}
 await new Promise(r=>setTimeout(r,50));
-import('./app.js?v=134');
+import('./app.js?v=135');
 </script>
 </body>
 </html>

@@ -1,9 +1,9 @@
-const C='photolabs-v134';
-const MODELS='photolabs-models';
+const C='photolabs-v135';
+const MODELS='photolabs-models-v2';
 /* Core shell + content pages: precached so the app and its pages work
    offline after the first visit. shell.js is part of the shell. */
-const ASSETS=['./','index.html','style.css?v=134','app.js?v=134','shell.js?v=134',
- 'manifest.webmanifest','icon.svg','vendor/UTIF.js?v=134','vendor/pica.min.js?v=134',
+const ASSETS=['./','index.html','style.css?v=135','app.js?v=135','shell.js?v=135',
+ 'manifest.webmanifest','icon.svg','vendor/UTIF.js?v=135','vendor/pica.min.js?v=135',
  'about.html','guide.html','lightroom-alternative.html','presets.html','privacy.html','en.html','llms.txt'];
 /* Optional: RAW decoder (LibRaw WASM). Added best-effort so a failure
    here never blocks installing the core shell. The AI upscale model is
@@ -30,17 +30,20 @@ self.addEventListener('fetch',e=>{
   if(u.hostname==='cdn.jsdelivr.net'||u.hostname==='fonts.gstatic.com'||u.hostname==='fonts.googleapis.com'){
    /* HEIC decoder (~2.2MB) goes in the models cache so app updates
       never delete it and force a re-download. */
-   const store=u.pathname.includes('heic-to')?MODELS:C;
+   /* Security (1.8.1): only cache verifiable OK responses; opaque
+      responses can no longer be pinned into the cache. HEIC decoder goes
+      in the versioned cache (SRI-checked in app.js), not the permanent
+      models cache. */
    e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(n=>{
-    if(n.ok||n.type==='opaque'){const c=n.clone();caches.open(store).then(x=>x.put(e.request,c))}
+    if(n.ok&&n.type!=='opaque'){const c=n.clone();caches.open(C).then(x=>x.put(e.request,c))}
     return n})));
   }
   return;
  }
  const immutable=/\.(wasm)$/.test(u.pathname)||u.search.includes('v=');
- if(immutable){e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(n=>{const c=n.clone();caches.open(C).then(x=>x.put(e.request,c));return n})));return}
+ if(immutable){e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(n=>{if(n.ok){const c=n.clone();caches.open(C).then(x=>x.put(e.request,c))}return n})));return}
  e.respondWith(caches.match(e.request).then(r=>{
-  const net=fetch(e.request).then(n=>{if(n.ok){const c=n.clone();caches.open(C).then(x=>x.put(e.request,c))}return n});
+  const net=fetch(e.request).then(n=>{if(n.ok&&!u.search.includes('fresh=')){const c=n.clone();caches.open(C).then(x=>x.put(e.request,c))}return n});
   if(r){net.catch(()=>{});return r}
   return net.catch(()=>{
    if(e.request.mode==='navigate')return caches.match('index.html');

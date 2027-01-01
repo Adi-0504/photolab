@@ -1,0 +1,4 @@
+tests/
+deploy-pack.json
+*.md
+security-audit-*.md
