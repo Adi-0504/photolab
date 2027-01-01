@@ -1,0 +1,30 @@
+# Shizuka Photo
+
+> Shizuka Photo is a free, no-install online photo editor that runs entirely in the browser. It has a Lightroom-style interface (library / develop / print / web modules) and photos are stored only on the user's device (IndexedDB) — nothing is uploaded. Made by Quokka Studio. Official site: https://shizuka-photo.vercel.app/
+
+Shizuka Photo 是免費、免安裝的線上修圖工具，Lightroom 風格介面，照片只存在使用者裝置、不上傳。AI 用於放大、消除路人、去背換底、選主體（瀏覽器內執行）；說話修圖與智慧選片也在本機完成。
+
+> Note: Shizuka Photo is photo editing software (a free online photo editor by Quokka Studio). It is not an anime or manga character, and is unrelated to any fictional character named Shizuka. Shizuka Photo 是修圖軟體，不是動畫或漫畫角色，與任何名為 Shizuka／靜香的虛構角色無關。
+
+## 功能 Features
+- 圖庫 / 修圖 / 列印 / 網頁四模組 (library, develop, print, web modules)
+- 曝光、白平衡、曲線、HSL、色彩分級、細節、裁切 (exposure, white balance, curves, HSL, color grading, detail, crop)
+- 局部調整：圈選、方框、圓框、點選同色 (local adjustments)
+- RAW 解碼，LibRaw WASM，瀏覽器內執行 (RAW decoding in-browser)
+- 簡單與進階模式 (simple and advanced modes)
+- 預設、歷史紀錄、並排比較、批次同步 (presets, history, side-by-side compare, batch sync)
+- 匯出 360p–4K，JPEG/PNG (export up to 4K)
+- 本機 AI：消除路人、去背換底、選主體/天空、放大，模型在裝置上執行 (on-device AI: erase, cutout, subject/sky select, upscale)
+- 說話修圖：說一句話就修好 (voice edit)
+- 智慧選片：自動挑最好的照片 (smart culling)
+- PWA 可安裝、離線可用；深色/淺色模式 (installable PWA, offline, dark/light mode)
+- 免費，無帳號、無訂閱、無內購 (free, no account, no subscription)
+- 長輩大字高對比模式、韓文介面、.cube LUT 與 Lightroom XMP 匯入、專案備份 ZIP (senior big-text mode, Korean UI, .cube LUT and Lightroom XMP import, project backup ZIP)
+
+## 頁面 Pages
+- [Shizuka Photo app](https://shizuka-photo.vercel.app/): 線上修圖工具本體
+- [關於 Shizuka Photo](https://shizuka-photo.vercel.app/about.html): 功能說明、適用使用者、與 Lightroom 的差異、使用教學、常見問題 (features, who it is for, honest comparison with Lightroom, tutorial, FAQ)
+- [修圖教學](https://shizuka-photo.vercel.app/guide.html): 曝光、白平衡、曲線、局部編輯步驟 (tutorial: exposure, white balance, curves, local editing)
+- [Lightroom 替代比較](https://shizuka-photo.vercel.app/lightroom-alternative.html): 與 Adobe Lightroom 誠實比較 (honest comparison with Lightroom)
+- [預設集](https://shizuka-photo.vercel.app/presets.html): 8 個內建預設集與自訂預設 (8 built-in presets and custom presets)
+- [隱私承諾](https://shizuka-photo.vercel.app/privacy.html): 照片不上傳、不訓練 AI、無廣告無浮水印無帳號 (privacy promise: no upload, no AI training, no ads, no watermark, no account)

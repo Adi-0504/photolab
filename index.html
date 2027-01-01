@@ -1,43 +1,84 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" style="background:#171310">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>photolabs — 獨立專業修圖</title>
+<title>Shizuka Photo 免費線上修圖軟體 — 照片不上傳，Lightroom 風格</title>
+<meta name="theme-color" content="#171310">
+<meta name="color-scheme" content="dark light">
+<meta name="description" content="Shizuka Photo 是免費、免安裝的線上修圖工具，Lightroom 風格介面：曝光、白平衡、曲線、HSL、色彩分級、局部調整、RAW 解碼，匯出 360p–4K。照片只存在你的裝置，不上傳。Free online photo editor, a privacy-first Lightroom alternative that runs entirely in your browser.">
+<meta name="robots" content="index,follow">
+<meta name="google-site-verification" content="zwt8x1TAMQFwNBL95iV_gjHN3luoFrAXYkfAhErQqms">
+<meta name="google-site-verification" content="KYvOaQeMBbk-vmSoqdPuLohht-fmUUBSnC79QYFT5Wo">
+<link rel="canonical" href="https://shizuka-photo.vercel.app/">
+<link rel="alternate" hreflang="zh-Hant" href="https://shizuka-photo.vercel.app/">
+<link rel="alternate" hreflang="en" href="https://shizuka-photo.vercel.app/en.html">
+<link rel="alternate" hreflang="ja" href="https://shizuka-photo.vercel.app/?lang=ja">
+<link rel="alternate" hreflang="ko" href="https://shizuka-photo.vercel.app/?lang=ko">
+<link rel="alternate" hreflang="zh-Hans" href="https://shizuka-photo.vercel.app/?lang=zh-CN">
+<link rel="alternate" hreflang="th" href="https://shizuka-photo.vercel.app/?lang=th">
+<link rel="alternate" hreflang="vi" href="https://shizuka-photo.vercel.app/?lang=vi">
+<link rel="alternate" hreflang="x-default" href="https://shizuka-photo.vercel.app/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Shizuka Photo">
+<meta property="og:title" content="Shizuka Photo 免費線上修圖軟體 — 照片不上傳">
+<meta property="og:description" content="免費、免安裝、瀏覽器內修圖。Lightroom 風格：曲線、HSL、局部調整、RAW 解碼，匯出最高 4K。照片只存在你的裝置。">
+<meta property="og:url" content="https://shizuka-photo.vercel.app/">
+<meta property="og:locale" content="zh_TW">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="Shizuka Photo 免費線上修圖軟體 — 照片不上傳">
+<meta name="twitter:description" content="Free online photo editor. Lightroom-style adjustments, RAW support, photos never leave your device.">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@graph":[
+{"@type":"WebSite","@id":"https://shizuka-photo.vercel.app/#website","url":"https://shizuka-photo.vercel.app/","name":"Shizuka Photo","alternateName":"Shizuka Photo 免費線上修圖軟體","description":"免費線上修圖軟體（photo editing software），不是動畫或漫畫角色。","inLanguage":["zh-Hant","zh-Hans","en","ja","ko","th","vi"],"publisher":{"@id":"https://shizuka-photo.vercel.app/#org"}},
+{"@type":"Organization","@id":"https://shizuka-photo.vercel.app/#org","name":"Quokka Studio","url":"https://shizuka-photo.vercel.app/"},
+{"@type":["WebApplication","SoftwareApplication"],"@id":"https://shizuka-photo.vercel.app/#app","name":"Shizuka Photo","url":"https://shizuka-photo.vercel.app/","applicationCategory":"MultimediaApplication","applicationSubCategory":"Photo Editor","disambiguatingDescription":"Shizuka Photo is photo editing software (a free online photo editor), not an anime or manga character.","softwareVersion":"1.8.0","isAccessibleForFree":true,"operatingSystem":"Any (web browser)","browserRequirements":"Requires JavaScript","inLanguage":["zh-Hant","zh-Hans","en","ja","ko","th","vi"],"description":"免費、免安裝的線上修圖軟體，Lightroom 風格介面，照片只存在使用者裝置、不上傳。Free browser-based photo editor with Lightroom-style adjustments; photos never leave your device.","offers":{"@type":"Offer","price":"0","priceCurrency":"TWD"},"publisher":{"@id":"https://shizuka-photo.vercel.app/#org"},"featureList":["圖庫、修圖、列印、網頁四個模組","曝光與白平衡調整","曲線與 HSL 調整","色彩分級","細節與裁切","局部調整（圈選、方框、圓框、點選同色）","RAW 解碼（LibRaw WASM）","簡單與進階模式","預設、歷史紀錄、並排比較、批次同步","匯出品質 360p–4K，JPEG/PNG","本機 AI：消除路人、去背換底、選主體、放大，瀏覽器內執行","說話修圖：說一句話就修好","智慧選片：自動挑最好的照片","照片只存在裝置本機（IndexedDB），不上傳","PWA 可安裝、離線可用","深色與淺色模式"]}
+]}
+</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=14">
-<style>
-html,body{margin:0;background:#1e1e1e;color:#d6d6d6;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif}
-#boot{position:fixed;inset:0;background:#1e1e1e;color:#d6d6d6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:999;padding:24px;text-align:center}
-#boot .logo{display:flex;align-items:center;gap:9px;font-size:22px;font-weight:600;letter-spacing:.06em;color:#eee}
-#boot .msg{font-size:14px;color:#9a9a9a;line-height:1.7;max-width:420px;word-break:break-word}
-#boot .lucide{width:18px;height:18px;flex:none}#boot .bootIcon{width:26px;height:26px}#boot button{align-items:center;gap:7px;background:#39506a;color:#eaf2fa;border:1px solid #4d6a88;border-radius:4px;padding:10px 22px;font-size:15px;display:none}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Extra+Condensed:wght@200;400&family=Barlow:wght@300;400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=134">
+<style>:root{--boot-bg:#171310;--boot-text:#f0e9dc;--boot-muted:#a89a83;--boot-accent:#e0a458}
+html,body{margin:0;background:var(--boot-bg);color:var(--boot-text);font-family:"Noto Sans TC","Noto Sans SC","Noto Sans JP","Noto Sans KR",system-ui,-apple-system,sans-serif}
+#boot{position:fixed;inset:0;background:var(--boot-bg);color:var(--boot-text);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:999;padding:24px;text-align:center}
+#boot .logo{display:flex;align-items:center;gap:9px;font-size:22px;font-weight:600;letter-spacing:.06em;color:var(--boot-text)}
+#boot .msg{font-size:14px;color:var(--boot-muted);line-height:1.7;max-width:420px;word-break:break-word}
+#boot{transition:opacity .45s ease}#boot.done{opacity:0;pointer-events:none}
+#boot canvas{position:absolute;inset:0;width:100%;height:100%}
+#boot .logo{position:relative;z-index:1;animation:bootIn 1.1s cubic-bezier(.2,.7,.2,1) both}
+#boot .msg,#boot button{position:relative;z-index:1}
+#boot .bootIcon{width:44px;height:44px;color:var(--boot-accent);animation:bootSpin 2.4s cubic-bezier(.3,.7,.3,1) both}
+@keyframes bootIn{from{opacity:0;transform:translateY(10px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes bootSpin{from{transform:rotate(-120deg) scale(.7);opacity:0}60%{opacity:1}to{transform:rotate(0) scale(1);opacity:1}}
+#boot::before{content:'';position:absolute;width:min(62vmin,420px);height:min(62vmin,420px);border-radius:50%;border:1px dashed var(--boot-accent);opacity:.35;animation:bootRing 14s linear infinite}
+#boot::after{content:'';position:absolute;width:min(44vmin,300px);height:min(44vmin,300px);border-radius:50%;border:1px solid var(--boot-muted);opacity:.25;animation:bootRing 9s linear infinite reverse}
+@keyframes bootRing{to{transform:rotate(360deg)}}
+#boot .lucide{width:18px;height:18px;flex:none}#boot button{align-items:center;gap:7px;background:var(--boot-accent);color:var(--boot-bg);border:1px solid var(--boot-accent);border-radius:4px;padding:10px 22px;font-size:15px;display:none}
 </style>
 <script>
+try{if(localStorage.getItem('photolabs-theme')==='light')document.documentElement.dataset.theme='light'}catch(e){}
+try{var _l=new URLSearchParams(location.search).get('lang')||localStorage.getItem('photolabs-lang')||(navigator.languages||[navigator.language||''])[0]||'';_l=String(_l).toLowerCase();document.documentElement.lang=_l.indexOf('ja')===0?'ja':_l.indexOf('ko')===0?'ko':_l.indexOf('en')===0?'en':(_l.indexOf('zh')===0&&/cn|sg|hans/.test(_l))?'zh-Hans':_l.indexOf('zh')===0?'zh-Hant':'en'}catch(e){}
 window.__photolabsBooted=false;
 function bootError(m){var b=document.getElementById('boot');if(!b)return;b.querySelector('.msg').textContent='載入發生問題：'+m+'。請按重新載入，或關閉分頁再開一次。';b.querySelector('button').style.display='flex';}
 window.addEventListener('error',function(e){if(!window.__photolabsBooted)bootError(e.message||'未知錯誤')});
 window.addEventListener('unhandledrejection',function(e){if(!window.__photolabsBooted)bootError((e.reason&&e.reason.message)||String(e.reason||'未知錯誤'))});
-setTimeout(function(){if(!window.__photolabsBooted)bootError('載入時間過長，可能是舊快取或網路問題')},10000);
+setTimeout(function(){if(!window.__photolabsBooted)bootError('載入時間過長，可能是舊快取或網路問題')},15000);
 </script>
-</head>
+<style>.emptyState{grid-column:1/-1;justify-self:center;text-align:center;width:min(420px,90vw);max-width:420px}.emptyState .big{font-size:20px;line-height:1.4;white-space:nowrap;writing-mode:horizontal-tb}.emptyState p{white-space:normal;word-break:normal}button:disabled{color:#b8a888!important;opacity:.75}</style></head>
 <body>
-<div id="boot"><div class="logo"><svg class="lucide bootIcon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="m14.31 8 5.74 9.94" /> <path d="M9.69 8h11.48" /> <path d="m7.38 12 5.74-9.94" /> <path d="M9.69 16 3.95 6.06" /> <path d="M14.31 16H2.83" /> <path d="m16.62 12-5.74 9.94" /></svg> photolabs</div><div class="msg">載入中…</div><button onclick="location.reload(true)"><svg class="lucide " xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /> <path d="M21 3v5h-5" /> <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /> <path d="M8 16H3v5" /></svg> 重新載入</button></div>
-<noscript><div style="padding:24px">photolabs 需要 JavaScript 才能運作，請開啟 JavaScript 後重新載入。</div></noscript>
+<div id="boot"><div class="logo"><svg class="lucide bootIcon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="m14.31 8 5.74 9.94" /> <path d="M9.69 8h11.48" /> <path d="m7.38 12 5.74-9.94" /> <path d="M9.69 16 3.95 6.06" /> <path d="M14.31 16H2.83" /> <path d="m16.62 12-5.74 9.94" /></svg> Shizuka Photo</div><div class="msg"></div><button onclick="location.reload(true)"><svg class="lucide " xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /> <path d="M21 3v5h-5" /> <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /> <path d="M8 16H3v5" /></svg> 重新載入</button></div>
+<!-- Splash animation is pure CSS (bootIn/bootSpin/bootRing below); no three.js download. -->
+<noscript><div style="padding:24px;max-width:640px;margin:0 auto;line-height:1.8"><h1>Shizuka Photo 免費線上修圖軟體</h1><p>Shizuka Photo 是免費、免安裝的瀏覽器修圖工具，Lightroom 風格介面，包含圖庫、修圖、列印、網頁四個模組，支援曝光、白平衡、曲線、HSL、色彩分級、局部調整與 RAW 解碼，匯出品質 360p–4K。照片只存在你的裝置，不上傳。AI 用於放大、消除、去背與選主體，全部在你的裝置上執行；說話修圖與智慧選片也在本機完成。Shizuka Photo（原名 photolabs）需要 JavaScript 才能運作，請開啟 JavaScript 後重新載入。</p><p><a href="about.html" style="color:#e0a458">關於 Shizuka Photo</a> · <a href="guide.html" style="color:#e0a458">修圖教學</a> · <a href="lightroom-alternative.html" style="color:#e0a458">Lightroom 替代比較</a> · <a href="presets.html" style="color:#e0a458">預設集</a></p></div></noscript>
 <header>
-  <div class="logo">photolabs <span>PHOTO EDITOR</span></div>
-  <div class="headBtns">
-    <button id="btnUndo" title="上一步 (Ctrl/Cmd+Z)" aria-label="上一步" disabled>上一步</button>
-    <button id="btnRedo" title="下一步 (Shift+Ctrl/Cmd+Z)" aria-label="下一步" disabled>下一步</button>
-    <button id="btnReset" title="重設全部修圖設定" aria-label="重設">重設</button>
-    <button id="btnImport">匯入照片</button>
-    <button id="btnImportFolder">匯入資料夾</button>
-    <button id="btnExport">匯出</button>
-    <button id="btnCatalog">目錄</button>
-  </div>
+  <div class="logo">Shizuka Photo <span class="ver">1.8.0</span></div>
+  <div class="headBtns" id="headBtns"></div>
   <div class="spacer"></div>
   <nav id="modules" aria-label="模組"></nav>
+  <input type="file" id="photoInput" multiple accept="image/jpeg,image/png" class="hidden">
   <input type="file" id="fileInput" multiple accept="image/*,video/*,.cr2,.cr3,.nef,.arw,.dng,.raf,.orf,.rw2,.pef,.srw,.tif,.tiff,.heic,.heif" class="hidden">
   <input type="file" id="folderInput" webkitdirectory multiple class="hidden">
 </header>
@@ -58,10 +99,16 @@ setTimeout(function(){if(!window.__photolabsBooted)bootError('載入時間過長
   <button id="tglPanel" aria-label="開關面板">面板</button>
 </div>
 <div id="dropHint">放開以匯入照片</div>
-<div id="toast"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 <dialog id="dlg"></dialog>
-<script src="vendor/UTIF.js?v=14"></script>
-<script src="vendor/pica.min.js?v=14"></script>
-<script type="module" src="app.js?v=14"></script>
+<script src="vendor/UTIF.js?v=134"></script>
+<script src="vendor/pica.min.js?v=134"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@zakisheriff/liquid-glass@5/dist/index.css">
+<script type="module">
+try{await Promise.race([import('./shell.js?v=134'),new Promise((_,j)=>setTimeout(j,6000))])}
+catch(e){document.getElementById('headBtns').innerHTML='<button id="btnUndo" disabled>上一步</button><button id="btnRedo" disabled>下一步</button><button id="btnReset">重設</button><button id="btnImport">加入照片</button><button id="btnImportFile">加入檔案</button><button id="btnImportFolder">匯入資料夾</button><button id="btnExport" class="primary">匯出</button><button id="btnCatalog">目錄</button><button id="btnUpdate" class="hidden">更新</button><button id="btnSound">音效</button><button id="btnTheme">淺色</button><button id="btnAbout">關於</button>'}
+await new Promise(r=>setTimeout(r,50));
+import('./app.js?v=134');
+</script>
 </body>
 </html>
